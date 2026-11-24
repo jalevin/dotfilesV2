@@ -645,8 +645,13 @@ run = "mise self-update"
 # prompts for sudo, and mise runs dependencies in parallel, so the prompt was
 # buried under other output and the converge hung waiting on an invisible
 # password. `raw` hands it the terminal directly.
+#
+# agent-settings is deliberately absent: it runs as the `depends_post` of
+# `dotfiles`, which tmux-setup and neovim-setup pull in. mise does not merge a
+# post-dependency with a plain dependency of the same task, so listing it here
+# too started two copies at once.
 description = "Imperative setup remainder (mise bootstrap's final step)"
-depends = ["fonts", "go-link", "icloud-check", "dirwatch-service", "svx-menubar", "icloud-config-link", "codex-skills", "pi-setup", "agent-settings", "neovim-setup", "tmux-setup", "install-scripts"]
+depends = ["fonts", "go-link", "icloud-check", "dirwatch-service", "svx-menubar", "icloud-config-link", "codex-skills", "pi-setup", "neovim-setup", "tmux-setup", "install-scripts"]
 run = "./install/macos"
 raw = true
 

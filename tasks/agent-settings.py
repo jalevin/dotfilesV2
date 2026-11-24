@@ -2,6 +2,7 @@
 """Apply tracked agent preferences without replacing machine-local state."""
 
 import copy
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -202,6 +203,18 @@ def configure_claude_mcp(home, desired, check):
     return changes
 
 
+def hold_lock(home):
+    # `mise bootstrap` starts this task twice at once: once as a direct
+    # dependency of `bootstrap` and once as the `depends_post` of `dotfiles`.
+    # Codex rejects the second batchWrite because the first changed the config
+    # version it read, so concurrent runs wait for each other instead.
+    path = home / '.local/state/dotfiles/agent-settings.lock'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lock = path.open('w')
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    return lock
+
+
 def main():
     machine = os.environ.get('MISE_ENV', '')
     if machine not in ('grafana', 'personal'):
@@ -216,10 +229,11 @@ def main():
     # Codex null values are explicit removals, so keep them through the merge.
     codex = dict(shared['codex'], **overlay.get('codex', {}))
     claude = merge(shared['claude'], overlay.get('claude', {}), remove_null=False)
-    drift = configure_codex(home, codex, check)
-    drift += configure_claude(home, claude, check)
     claude_mcp = dict(shared.get('claudeMcp', {}), **overlay.get('claudeMcp', {}))
-    drift += configure_claude_mcp(home, claude_mcp, check)
+    with hold_lock(home):
+        drift = configure_codex(home, codex, check)
+        drift += configure_claude(home, claude, check)
+        drift += configure_claude_mcp(home, claude_mcp, check)
     return int(check and drift > 0)
 
 
