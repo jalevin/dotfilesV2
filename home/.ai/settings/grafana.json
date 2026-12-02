@@ -17,6 +17,15 @@
   "codex": {
     "mcp_servers.airbud": {
       "url": "https://airbud-mcp-prod-1000862261726.us-central1.run.app/mcp"
+    },
+    "mcp_servers.grot": {
+      "url": "https://grot.wardbekker.com/mcp"
+    }
+  },
+  "claudeMcp": {
+    "grot": {
+      "type": "http",
+      "url": "https://grot.wardbekker.com/mcp"
     }
   }
 }

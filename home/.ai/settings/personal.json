@@ -10,6 +10,10 @@
     }
   },
   "codex": {
-    "mcp_servers.airbud": null
+    "mcp_servers.airbud": null,
+    "mcp_servers.grot": null
+  },
+  "claudeMcp": {
+    "grot": null
   }
 }

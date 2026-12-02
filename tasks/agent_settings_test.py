@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -20,7 +21,7 @@ class AgentSettingsTests(unittest.TestCase):
         if check:
             env['CHECK'] = '1'
         return subprocess.run(
-            ['python3', str(ROOT / 'tasks/agent-settings.py')], env=env,
+            [sys.executable, str(ROOT / 'tasks/agent-settings.py')], env=env,
             capture_output=True, text=True, timeout=60,
         )
 
@@ -53,11 +54,16 @@ customPreference = true
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn('airbud-mcp-prod', codex.read_text())
             self.assertTrue(json.loads(claude.read_text())['enabledPlugins']['grafana-enghub@grafana-ai-kit'])
+            servers = json.loads((home / '.claude.json').read_text())['mcpServers']
+            self.assertEqual(servers['grot'], {'type': 'http', 'url': 'https://grot.wardbekker.com/mcp'})
+            self.assertIn('grot.wardbekker.com', codex.read_text())
             self.assertEqual(self.run_task(home, 'grafana', check=True).returncode, 0)
 
             result = self.run_task(home, 'personal')
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertNotIn('airbud-mcp-prod', codex.read_text())
+            self.assertNotIn('grot.wardbekker.com', codex.read_text())
+            self.assertNotIn('grot', json.loads((home / '.claude.json').read_text())['mcpServers'])
             for value in ('# Preserve this comment', '/old/hive/worktree', 'localhost:9999', 'customPreference'):
                 self.assertIn(value, codex.read_text())
             current = json.loads(claude.read_text())

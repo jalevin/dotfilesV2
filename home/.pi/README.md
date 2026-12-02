@@ -93,6 +93,7 @@ other machine's servers. Servers you add by hand are left alone.
 | `hive-desktop` | both | Hive sessions, workspaces, inbox, actions, and schedules (`127.0.0.1:50505/mcp`) |
 | `airbud` | Grafana | Sign in once with `pi mcp login airbud` |
 | `slack` | Grafana | Sign in once with `pi mcp login slack`. Slack has no dynamic client registration, so this reuses the Claude Slack plugin's published client ID (callback port 3118); Slack shows the session as that app |
+| `grot` | Grafana | `grot.wardbekker.com`; sign in once with `pi mcp login grot` |
 | `grafana-enghub` | Grafana | Runs from Claude's `grafana-ai-kit` marketplace checkout; signs in through a browser window on first use and stores it in `~/.enghub-mcp/` |
 
 All use `codemode` exposure: tools are called from codemode scripts instead of

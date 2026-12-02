@@ -174,6 +174,34 @@ def configure_claude(home, desired, check):
     return changes
 
 
+def configure_claude_mcp(home, desired, check):
+    """Converge user-scope Claude MCP servers; a null entry removes a server.
+
+    Claude keeps these in ~/.claude.json alongside state it rewrites constantly,
+    so changes go through `claude mcp` rather than editing that file here.
+    """
+    path = home / '.claude.json'
+    current = json.loads(path.read_text()).get('mcpServers', {}) if path.exists() else {}
+    changes = 0
+    for name, server in sorted(desired.items()):
+        if server is None and name not in current:
+            continue
+        if server is not None and current.get(name) == server:
+            continue
+        changes += 1
+        if check:
+            continue
+        if name in current:
+            subprocess.run(['claude', 'mcp', 'remove', '--scope', 'user', name],
+                           check=True, capture_output=True, text=True)
+        if server is not None:
+            subprocess.run(['claude', 'mcp', 'add-json', '--scope', 'user', name, json.dumps(server)],
+                           check=True, capture_output=True, text=True)
+    print('agent-settings: Claude MCP ' + ('DRIFT' if check and changes else
+          'updated' if changes else 'in sync'))
+    return changes
+
+
 def main():
     machine = os.environ.get('MISE_ENV', '')
     if machine not in ('grafana', 'personal'):
@@ -190,11 +218,13 @@ def main():
     claude = merge(shared['claude'], overlay.get('claude', {}), remove_null=False)
     drift = configure_codex(home, codex, check)
     drift += configure_claude(home, claude, check)
+    claude_mcp = dict(shared.get('claudeMcp', {}), **overlay.get('claudeMcp', {}))
+    drift += configure_claude_mcp(home, claude_mcp, check)
     return int(check and drift > 0)
 
 
 if __name__ == '__main__':
     try:
         raise SystemExit(main())
-    except (RuntimeError, OSError, ValueError) as error:
+    except (RuntimeError, OSError, ValueError, subprocess.CalledProcessError) as error:
         raise SystemExit('agent-settings: ' + str(error))

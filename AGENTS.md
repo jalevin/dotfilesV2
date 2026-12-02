@@ -205,6 +205,10 @@ parsing or rewriting TOML itself. It makes no model calls.
   local edits to managed keys are reset on the next converge.
 - Grafana enables Enghub, Airbud, and Slack. Personal disables those Claude
   plugins and removes Codex's Airbud server and the Grafana marketplace entry.
+- `claudeMcp` lists user-scope Claude MCP servers (null removes one). They live
+  in `~/.claude.json`, which Claude rewrites constantly, so the task applies them
+  with `claude mcp add-json`/`remove` rather than editing that file. Grafana adds
+  `grot` to Claude, Codex, and Pi; personal removes it.
 - Claude's `settings.local.json`, model choice, auth, and sessions remain local.
   The setup task does not read or write `settings.local.json`.
 - Plannotator's existing plugin setting is retained. The handwritten

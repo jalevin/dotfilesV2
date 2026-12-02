@@ -23,6 +23,11 @@
       },
       "exposure": "codemode",
       "description": "Grafana Slack workspace: search and read messages, channels, threads, users, and canvases; send messages only with the user's approval of the exact text."
+    },
+    "grot": {
+      "url": "https://grot.wardbekker.com/mcp",
+      "exposure": "codemode",
+      "description": "Build a Grot (grot.wardbekker.com): generate, edit, and export images, GIFs, and SVGs of Grot, the Grafana Labs mascot."
     }
   }
 }
