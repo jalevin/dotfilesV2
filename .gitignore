@@ -82,6 +82,10 @@ home/.ai/skills/*
 !home/.ai/skills/hc-loop/
 !home/.ai/skills/hc-next/
 !home/.ai/skills/plan-to-hc/
+# grill-me merges mattpocock/skills' grill-me and grilling skills (MIT,
+# adadb05) into one file: upstream's grill-me only calls the Skill tool,
+# which Pi and Codex lack.
+!home/.ai/skills/grill-me/
 
 # Python bytecode from running task tests
 __pycache__/
