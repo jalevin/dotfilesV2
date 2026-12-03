@@ -441,7 +441,7 @@ func cmdNotify(cfg config, args []string, stdin io.Reader, stdout io.Writer) err
 //	              "timed out"
 //
 // The broker refuses a reply only when .closed exists. A question with no
-// marker at all (sent by an older tg-notify, or swept) is still routed.
+// marker at all (swept, or sent before markers existed) is still routed.
 
 func markerPath(dir string, id int64, kind string) string {
 	return filepath.Join(dir, strconv.FormatInt(id, 10)+"."+kind)

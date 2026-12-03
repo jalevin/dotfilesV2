@@ -81,17 +81,13 @@ min_version = "2026.10.21"
 # [tasks.icloud-config-link].
 
 # ~/.local/bin holds plenty we don't manage, so each binary is listed
-# explicitly rather than linking the directory. The telegram commands link
-# straight out of `telegram/` — the scripts, docs, and bot assets stay there as
-# one package, and only the five commands reach PATH.
+# explicitly rather than linking the directory. The `tg` wrapper links
+# straight out of `telegram/` — the Go source, docs, and bot assets stay there
+# as one package, and only the wrapper reaches PATH.
 "~/.local/bin/find-env" = "home/.local/bin/find-env"
 "~/.local/bin/heic2jpeg" = "home/.local/bin/heic2jpeg"
 "~/.local/bin/hive-agent" = "home/.local/bin/hive-agent"
-"~/.local/bin/tg-await" = "telegram/tg-await"
-"~/.local/bin/tg-brokerd" = "telegram/tg-brokerd"
-"~/.local/bin/tg-listen" = "telegram/tg-listen"
-"~/.local/bin/tg-notify" = "telegram/tg-notify"
-"~/.local/bin/tg-setup" = "telegram/tg-setup"
+"~/.local/bin/tg" = "telegram/tg"
 
 # ---------------------------------------------------------
 # System packages

@@ -7,16 +7,18 @@ description: >
   when a long-running task completes and he is not at the terminal. Also use to
   get approval before a destructive or irreversible action, or to unblock a
   decision while he is away.
-allowed-tools: "Bash(tg-notify:*),Bash(tg-await:*),Bash(tg-brokerd:*)"
+allowed-tools: "Bash(tg:*)"
 ---
 
 # Telegram
 
-This machine has its own Telegram bot and the commands are on PATH. Credentials
-come from Jeff's login Keychain, so there is no setup to do — just run them.
+This machine has its own Telegram bot, and the `tg` command is on PATH.
+Credentials come from Jeff's login Keychain, so there is no setup to do. Just
+run it.
 
-Every message is prefixed with `[ComputerName]`, and body text is HTML-escaped,
-so piping raw log output is safe.
+Every message is prefixed with `[ComputerName]`, and the body is HTML-escaped,
+so piping raw log output is safe. Bodies over about 3500 characters are
+truncated.
 
 ## When to use it
 
@@ -26,52 +28,62 @@ Good reasons:
 - confirmation before something destructive or irreversible
 - a decision is blocking progress and he is not at the terminal
 
-Don't send routine chatter. A ping is an interruption on his phone — if the
+Don't send routine chatter. A ping is an interruption on his phone. If the
 answer can wait for him to look at the session, let it wait.
 
-## Notify — one-way, always works
+## Notify: one-way, always works
 
 ```bash
-tg-notify "migration finished: 412 rows"
-some-long-command 2>&1 | tg-notify        # body from stdin
-tg-notify -t "deploy" "prod-05 is green"  # bold title line
+tg notify "migration finished: 412 rows"
+some-long-command 2>&1 | tg notify        # body from stdin
+tg notify -t "deploy" "prod-05 is green"  # bold title line
 ```
 
 This needs nothing running and never blocks. Prefer it.
 
-## Ask and wait — two-way
+## Ask and wait: two-way
 
-Requires the broker `tg-brokerd` to be running on this machine, which Jeff
-starts manually. **If `tg-await` warns the broker isn't running, or it times
-out, stop waiting and ask him in the session instead** — don't retry and don't
-start the broker yourself.
-
-Approval buttons:
+This needs the broker (`tg brokerd`), which Jeff starts by hand. Check first:
 
 ```bash
-id=$(tg-notify --button "Yes=yes" --button "No=no" -t "approve?" "Deploy prod-05?")
-[ "$(tg-await "$id" --timeout 300)" = "yes" ] && echo approved
+tg status    # "broker: running (pid N)" or "broker: not running"
+```
+
+**If the broker is not running, or `tg await` times out (exit 2), stop waiting
+and ask him in the session instead.** Don't retry, and don't start the broker
+yourself.
+
+Approval buttons (prefer these; a tap can't be misdirected):
+
+```bash
+id=$(tg notify --button "Yes=yes" --button "No=no" -t "approve?" "Deploy prod-05?")
+[ "$(tg await "$id" --timeout 300)" = "yes" ] && echo approved
 ```
 
 Free-text question:
 
 ```bash
-id=$(tg-notify --force-reply "Which region?")
-region=$(tg-await "$id" --timeout 300)
+id=$(tg notify --force-reply "Which region?")
+region=$(tg await "$id" --timeout 300)
 ```
 
-**Always pass `--timeout`.** The default is `0`, which waits forever and will
-hang the session until he happens to reply.
+**Always pass `--timeout`.** The default is `0`, which waits forever and hangs
+the session until he happens to reply.
 
-`--button` and `--force-reply` print the sent message id; pass that to
-`tg-await <id>` and you get back only that message's reply. Each `tg-await`
-receives only the reply to the message it sent, so several concurrent sessions
-can use this at once without crossing wires. Only Jeff's own replies are
-routed. Keep button payloads short — Telegram caps `callback_data` at 64 bytes.
+`--button` and `--force-reply` print the sent message id. Pass it to
+`tg await <id>`, and you get back only the reply to that message, so several
+sessions can ask at once without crossing wires. Only Jeff's own replies are
+routed. Telegram caps button data at 64 bytes; `tg notify` rejects anything
+longer.
+
+What Jeff sees: a routed typed reply gets a 👍, and a tapped question's buttons
+collapse to "✓ <label>". If he sends a plain message instead of swiping to
+reply, or answers after your `tg await` gave up, the bot tells him it was not
+routed. So a timeout means he didn't answer in time, not that the answer was
+lost. Don't ask the same question again over Telegram.
 
 ## Notes
 
-- `tg-listen` also exists, but it and `tg-brokerd` both poll the same bot and a
-  bot allows only one consumer. Don't start `tg-listen` if the broker is up.
-- Full details: `tg-notify --help`, `tg-await --help`, and
-  `~/projects/dotfiles/telegram/README.md`.
+- `tg --help` lists every subcommand. The broker's terminal logs each routed
+  or dropped reply with the reason.
+- Full details: `~/projects/dotfiles/telegram/README.md`.

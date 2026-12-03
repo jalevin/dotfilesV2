@@ -178,7 +178,7 @@ from one file:
 `home/.ai/agents/*.md` are **subagents** — helpers invoked for a delegated task,
 not the session's own prompt. That distinction bit us: the Telegram
 instructions lived in `agents/default.md`, which only applies when that agent is
-explicitly selected, so no ordinary session ever learned `tg-notify` existed.
+explicitly selected, so no ordinary session ever learned the Telegram commands existed.
 `settings.json` also carried an inline `agents` key whose `default` prompt was a
 stale copy missing four sections. Both are gone; there is one source of truth.
 

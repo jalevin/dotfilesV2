@@ -131,17 +131,17 @@ All of these are installed by bootstrap; this is only what can't be automated.
 
 Local agents message my phone via Telegram. **Each machine has its own bot** so
 the sender identity tells me which computer is talking. Full details in
-`~/projects/dotfiles/telegram/README.md`. The `tg-*` commands are already on
-PATH via `[dotfiles]`.
+`~/projects/dotfiles/telegram/README.md`. The `tg` command is already on PATH
+via `[dotfiles]`.
 
 - [ ] In Telegram, create a bot for this machine via `@BotFather` → `/newbot`
   (unique, non-descriptive username ending in `bot`, e.g. `jl_relay_bot`).
   Optional: `/setjoingroups` → Disable, keep `/setprivacy` on.
 - [ ] Get my numeric user id from `@userinfobot` (same on every machine).
 - [ ] Message the new bot once (bots can't DM you until you've talked to them).
-- [ ] `tg-setup` — stores the bot token + chat_id in the login Keychain,
+- [ ] `tg setup` — stores the bot token + chat_id in the login Keychain,
   validates the token, sends a test.
-- [ ] Send from anywhere: `tg-notify "message"` or `cmd 2>&1 | tg-notify`.
+- [ ] Send from anywhere: `tg notify "message"` or `cmd 2>&1 | tg notify`.
 
 Creds live in the **local login Keychain** (`telegram-bot-token`,
 `telegram-chat-id`), never in this repo and not iCloud-synced. Two-way bots
