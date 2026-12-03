@@ -128,14 +128,16 @@ region=$(tg await "$id" --timeout 300)
     already timed out" or "was already answered".
 - **Question markers.** `tg notify` writes `replies/<id>.pending` for a
   question. `tg await` replaces it with `<id>.closed` ("answered" or "timed
-  out") when it returns. The broker refuses replies only to closed ids.
+  out") when it returns, including when it is stopped by SIGINT, SIGTERM, or
+  SIGHUP. The broker refuses replies only to closed ids.
 - **Logging.** Every dropped update is logged with its reason, and every API
   error with Telegram's description (a 409 means another process is polling the
   same bot). Polling backs off up to 60s. Reply text and the token are never
   logged.
-- **Cleanup.** Reply, marker, and temp files older than 24h are swept at
+- **Cleanup.** Reply, `.pending`, and temp files older than 24h are swept at
   startup and hourly, matching Telegram's ~24h retention of undelivered
-  updates.
+  updates. `.closed` markers are kept for 30 days, because a reply to an old
+  question arrives as a fresh update and the marker is what refuses it.
 - **Offset.** The ack offset persists to `~/.local/state/telegram/offset`, so a
   restart doesn't replay old messages.
 

@@ -67,8 +67,12 @@ id=$(tg notify --force-reply "Which region?")
 region=$(tg await "$id" --timeout 300)
 ```
 
-**Always pass `--timeout`.** The default is `0`, which waits forever and hangs
-the session until he happens to reply.
+**Always pass `--timeout`, and give the shell tool call a longer timeout than
+that.** The default is `0`, which waits forever and hangs the session until he
+happens to reply. If the tool kills `tg await` with SIGKILL before its own
+timeout, the question is never closed: a late reply gets a 👍 on his phone and is
+never read. (`tg await` closes the question on SIGINT, SIGTERM, and SIGHUP.) For
+example, use `--timeout 240` with a tool timeout of 300 seconds.
 
 `--button` and `--force-reply` print the sent message id. Pass it to
 `tg await <id>`, and you get back only the reply to that message, so several

@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -260,7 +261,7 @@ func TestAwaitReturnsAndConsumesReply(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out, stderr bytes.Buffer
-	if err := cmdAwait(state, []string{"5", "--timeout", "1"}, &out, &stderr); err != nil {
+	if err := cmdAwait(context.Background(), state, []string{"5", "--timeout", "1"}, &out, &stderr); err != nil {
 		t.Fatal(err)
 	}
 	if out.String() != "pong" {
@@ -275,18 +276,45 @@ func TestAwaitReturnsAndConsumesReply(t *testing.T) {
 }
 
 func TestAwaitTimesOutWithExitCode2(t *testing.T) {
-	defer func(d time.Duration) { awaitPoll = d }(awaitPoll)
-	awaitPoll = 10 * time.Millisecond
-	err := cmdAwait(t.TempDir(), []string{"5", "--timeout", "1"}, io.Discard, io.Discard)
-	var ee *exitError
-	if !errors.As(err, &ee) || ee.code != 2 || !strings.Contains(ee.msg, "timed out") {
-		t.Fatalf("err = %v, want timeout with exit 2", err)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		err := cmdAwait(context.Background(), t.TempDir(), []string{"5", "--timeout", "30"}, io.Discard, io.Discard)
+		var ee *exitError
+		if !errors.As(err, &ee) || ee.code != 2 || !strings.Contains(ee.msg, "timed out after 30s") {
+			t.Fatalf("err = %v, want timeout with exit 2", err)
+		}
+	})
+}
+
+// An agent's shell tool can kill tg await before its own --timeout. The
+// question must still be closed, so a later reply is refused on the phone
+// instead of acknowledged and never read.
+func TestAwaitClosesQuestionWhenCancelled(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		state := t.TempDir()
+		dir := replyDir(state)
+		markPending(dir, 3)
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error)
+		go func() { done <- cmdAwait(ctx, state, []string{"3", "--timeout", "300"}, io.Discard, io.Discard) }()
+		time.Sleep(10 * time.Second)
+		cancel()
+		err := <-done
+		var ee *exitError
+		if !errors.As(err, &ee) || ee.code != 2 || !strings.Contains(ee.msg, "stopped waiting") {
+			t.Fatalf("err = %v, want stopped waiting with exit 2", err)
+		}
+		if got := closedReason(dir, 3); got != "timed out" {
+			t.Fatalf("closedReason = %q, want timed out", got)
+		}
+		if fileExists(markerPath(dir, 3, "pending")) {
+			t.Fatal("still marked pending")
+		}
+	})
 }
 
 func TestAwaitRejectsBadArgs(t *testing.T) {
 	for _, args := range [][]string{nil, {"abc"}, {"5", "--timeout", "-1"}, {"5", "--timeout"}, {"--x"}} {
-		err := cmdAwait(t.TempDir(), args, io.Discard, io.Discard)
+		err := cmdAwait(context.Background(), t.TempDir(), args, io.Discard, io.Discard)
 		var ee *exitError
 		if !errors.As(err, &ee) || ee.code != 2 {
 			t.Errorf("cmdAwait(%q) = %v, want usage error", args, err)
@@ -522,16 +550,20 @@ func TestNotifyMarksQuestionsPending(t *testing.T) {
 }
 
 func TestAwaitClosesQuestion(t *testing.T) {
-	defer func(d time.Duration) { awaitPoll = d }(awaitPoll)
-	awaitPoll = 10 * time.Millisecond
+	synctest.Test(t, func(t *testing.T) {
+		testAwaitClosesQuestion(t)
+	})
+}
+
+func testAwaitClosesQuestion(t *testing.T) {
 	state := t.TempDir()
 	dir := replyDir(state)
 	markPending(dir, 1)
 	markPending(dir, 2)
 	writeReply(dir, 1, "yes")
 
-	cmdAwait(state, []string{"1"}, io.Discard, io.Discard)
-	cmdAwait(state, []string{"2", "--timeout", "1"}, io.Discard, io.Discard)
+	cmdAwait(context.Background(), state, []string{"1"}, io.Discard, io.Discard)
+	cmdAwait(context.Background(), state, []string{"2", "--timeout", "1"}, io.Discard, io.Discard)
 
 	for id, want := range map[int64]string{1: "answered", 2: "timed out"} {
 		if fileExists(markerPath(dir, id, "pending")) {
@@ -547,18 +579,19 @@ func TestSweepRemovesOnlyOldFiles(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Now()
 	for name, age := range map[string]time.Duration{
-		"1": 25 * time.Hour, "1.closed": 30 * time.Hour, ".tmp.x": 48 * time.Hour,
-		"2": time.Hour, "2.pending": time.Minute,
+		"1": 25 * time.Hour, "1.pending": 25 * time.Hour, "3.closed": 31 * 24 * time.Hour, ".tmp.x": 48 * time.Hour,
+		"2": time.Hour, "2.pending": time.Minute, "1.closed": 25 * time.Hour,
 	} {
 		p := filepath.Join(dir, name)
 		os.WriteFile(p, []byte("x"), 0o600)
 		os.Chtimes(p, now.Add(-age), now.Add(-age))
 	}
 	n, err := sweep(dir, replyMaxAge, now)
-	if err != nil || n != 3 {
-		t.Fatalf("sweep = %d, %v; want 3 removed", n, err)
+	if err != nil || n != 4 {
+		t.Fatalf("sweep = %d, %v; want 4 removed", n, err)
 	}
-	for _, keep := range []string{"2", "2.pending"} {
+	// A day-old .closed marker must survive: it is what refuses a late reply.
+	for _, keep := range []string{"2", "2.pending", "1.closed"} {
 		if !fileExists(filepath.Join(dir, keep)) {
 			t.Errorf("%s should survive", keep)
 		}
@@ -653,5 +686,34 @@ func TestBrokerRefusesClosedQuestionsWithHint(t *testing.T) {
 	}
 	if !strings.Contains(logs, "drop update 1: reply to 9, which already timed out") {
 		t.Errorf("log missing drop reason:\n%s", logs)
+	}
+}
+
+func TestBrokerHandlesIncompleteUpdates(t *testing.T) {
+	f := newFakeAPI(t)
+	cfg := testConfig(t, f)
+	f.queue("getUpdates", `{"ok":true,"result":[
+		{"update_id":1,"message":{"message_id":20,"chat":{"id":42},"from":{"id":42},"reply_to_message":{"message_id":9}}},
+		{"update_id":2,"callback_query":{"id":"cb","from":{"id":42},"data":"yes"}},
+		{"update_id":3,"message":{"message_id":21,"chat":{"id":42},"text":"no sender","reply_to_message":{"message_id":10}}}
+	]}`)
+	logs := runBroker(t, cfg, func() bool {
+		b, _ := os.ReadFile(filepath.Join(cfg.stateDir, "offset"))
+		return string(b) == "4"
+	})
+
+	if h := f.callsTo("sendMessage"); len(h) != 1 || h[0].params.Get("text") != "Not routed: only text replies are supported." {
+		t.Errorf("text-less reply hint = %v", h)
+	}
+	if a := f.callsTo("answerCallbackQuery"); len(a) != 1 || a[0].params.Get("text") != "Not routed: the question is too old" {
+		t.Errorf("tap without message toast = %v", a)
+	}
+	for _, id := range []string{"9", "10"} {
+		if fileExists(filepath.Join(replyDir(cfg.stateDir), id)) {
+			t.Errorf("reply %s should not have been routed", id)
+		}
+	}
+	if !strings.Contains(logs, "drop update 3: message from unknown user 0") {
+		t.Errorf("message without sender not dropped:\n%s", logs)
 	}
 }

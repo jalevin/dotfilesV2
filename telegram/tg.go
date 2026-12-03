@@ -48,6 +48,10 @@ const (
 	// drops undelivered updates after about a day.
 	replyMaxAge   = 24 * time.Hour
 	sweepInterval = time.Hour
+	// .closed markers outlive replies: a reply to an old question arrives as
+	// a fresh update, so the marker is what keeps it from being routed. They
+	// hold only a word or two.
+	closedMaxAge = 30 * 24 * time.Hour
 
 	// noopData is the callback_data of the "✓ <label>" button that replaces
 	// a question's buttons once a tap is routed.
@@ -113,7 +117,12 @@ func run(sub string, args []string) error {
 	case "status":
 		return cmdStatus(stateDir(), os.Stdout)
 	case "await":
-		return cmdAwait(stateDir(), args, os.Stdout, os.Stderr)
+		// The calling agent's shell tool may kill await before --timeout.
+		// Catching the signal lets await close the question, so a later reply
+		// is refused on the phone instead of acknowledged and never read.
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+		defer stop()
+		return cmdAwait(ctx, stateDir(), args, os.Stdout, os.Stderr)
 	case "notify", "brokerd":
 	default:
 		return usageErr("unknown command (see tg --help)")
@@ -441,7 +450,7 @@ func cmdNotify(cfg config, args []string, stdin io.Reader, stdout io.Writer) err
 //	              "timed out"
 //
 // The broker refuses a reply only when .closed exists. A question with no
-// marker at all (swept, or sent before markers existed) is still routed.
+// marker at all is still routed, so a missing marker never loses a reply.
 
 func markerPath(dir string, id int64, kind string) string {
 	return filepath.Join(dir, strconv.FormatInt(id, 10)+"."+kind)
@@ -472,7 +481,8 @@ func closedReason(dir string, id int64) string {
 	return "closed"
 }
 
-// sweep deletes reply, marker, and temp files older than maxAge.
+// sweep deletes reply, marker, and temp files older than maxAge, except
+// .closed markers, which are kept for closedMaxAge.
 func sweep(dir string, maxAge time.Duration, now time.Time) (int, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -484,7 +494,14 @@ func sweep(dir string, maxAge time.Duration, now time.Time) (int, error) {
 	removed := 0
 	for _, e := range entries {
 		info, err := e.Info()
-		if err != nil || info.IsDir() || now.Sub(info.ModTime()) <= maxAge {
+		if err != nil || info.IsDir() {
+			continue
+		}
+		limit := maxAge
+		if strings.HasSuffix(e.Name(), ".closed") {
+			limit = max(maxAge, closedMaxAge)
+		}
+		if now.Sub(info.ModTime()) <= limit {
 			continue
 		}
 		if os.Remove(filepath.Join(dir, e.Name())) == nil {
@@ -500,9 +517,11 @@ func replyDir(state string) string { return filepath.Join(state, "replies") }
 func lockPath(state string) string { return filepath.Join(state, "brokerd.pid") }
 
 // awaitPoll is how often tg await checks for its reply file.
-var awaitPoll = 500 * time.Millisecond
+const awaitPoll = 500 * time.Millisecond
 
-func cmdAwait(state string, args []string, stdout, stderr io.Writer) error {
+// cmdAwait waits for the reply to one question. Cancelling ctx (a signal)
+// ends the wait like a timeout: the question is closed and the exit code is 2.
+func cmdAwait(ctx context.Context, state string, args []string, stdout, stderr io.Writer) error {
 	var id int64
 	var timeout time.Duration
 	for i := 0; i < len(args); i++ {
@@ -535,7 +554,7 @@ func cmdAwait(state string, args []string, stdout, stderr io.Writer) error {
 	}
 
 	if _, ok := brokerRunning(lockPath(state)); !ok {
-		fmt.Fprintln(stderr, "tg await: warning — the broker is not running (start it with tg brokerd)")
+		fmt.Fprintln(stderr, "tg await: warning — the broker is not running (Jeff starts it by hand)")
 	}
 
 	dir := replyDir(state)
@@ -561,7 +580,12 @@ func cmdAwait(state string, args []string, stdout, stderr io.Writer) error {
 			closeQuestion(dir, id, "timed out")
 			return &exitError{code: 2, msg: fmt.Sprintf("timed out after %s waiting for reply to %d", timeout, id)}
 		}
-		time.Sleep(awaitPoll)
+		select {
+		case <-ctx.Done():
+			closeQuestion(dir, id, "timed out")
+			return &exitError{code: 2, msg: fmt.Sprintf("stopped waiting for reply to %d", id)}
+		case <-time.After(awaitPoll):
+		}
 	}
 }
 
@@ -916,7 +940,7 @@ func cmdStatus(state string, stdout io.Writer) error {
 	if pid, ok := brokerRunning(lockPath(state)); ok {
 		fmt.Fprintf(stdout, "broker: running (pid %d)\n", pid)
 	} else {
-		fmt.Fprintln(stdout, "broker: not running (start it with tg brokerd)")
+		fmt.Fprintln(stdout, "broker: not running (Jeff starts it by hand)")
 	}
 	entries, err := os.ReadDir(replyDir(state))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -929,7 +953,11 @@ func cmdStatus(state string, stdout io.Writer) error {
 		if strings.HasPrefix(name, ".") {
 			continue
 		}
-		if info, err := e.Info(); err == nil && now.Sub(info.ModTime()) > replyMaxAge {
+		limit := replyMaxAge
+		if strings.HasSuffix(name, ".closed") {
+			limit = closedMaxAge
+		}
+		if info, err := e.Info(); err == nil && now.Sub(info.ModTime()) > limit {
 			stale++
 		}
 		switch {
@@ -942,7 +970,7 @@ func cmdStatus(state string, stdout io.Writer) error {
 	fmt.Fprintf(stdout, "questions waiting for a reply: %d\n", waiting)
 	fmt.Fprintf(stdout, "replies not yet claimed: %d\n", unclaimed)
 	if stale > 0 {
-		fmt.Fprintf(stdout, "files older than %s (swept by the broker): %d\n", replyMaxAge, stale)
+		fmt.Fprintf(stdout, "files due for sweeping by the broker: %d\n", stale)
 	}
 	return nil
 }
