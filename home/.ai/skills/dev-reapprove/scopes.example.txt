@@ -1,0 +1,13 @@
+# Example dev-reapprove allowlist. The real file is private and lives at
+#   ~/Library/Mobile Documents/com~apple~CloudDocs/config/<profile>/dev-reapprove/scopes.txt
+# where <profile> is this machine's mise stamp (grafana or personal).
+#
+# Only repositories listed here are in scope. Access alone never adds one, so
+# repositories from earlier teams stay out unless listed.
+#
+# Format: <owner/repo glob> [policy] [note]
+#   auto    re-approve when every gate passes (default)
+#   review  never re-approve; always hand off for a full re-review, with the
+#           note passed to the reviewer
+example-org/service
+example-org/deploy-config review Always re-review in full, including the generated manifests.

@@ -62,6 +62,7 @@ min_version = "2026.10.21"
 "~/.pi/agent/agents/diff-reviewer.md" = "home/.pi/agent/agents/diff-reviewer.md"
 "~/.pi/agent/themes/codex.json" = "home/.pi/agent/themes/codex.json"
 "~/.pi/agent/themes/codex-light.json" = "home/.pi/agent/themes/codex-light.json"
+"~/.pi/agent/prompts/reapprove.md" = "home/.pi/agent/prompts/reapprove.md"
 "~/.config/gh" = { source = "home/.config/gh", mode = "symlink-each" }
 "~/.config/git" = { source = "home/.config/git", mode = "symlink-each" }
 "~/.config/glow" = { source = "home/.config/glow", mode = "symlink-each" }
