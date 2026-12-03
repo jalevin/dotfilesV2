@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# tg — run the Telegram toolkit in tg.go (see README.md).
+#
+# Builds tg.go into a cached binary when the source is newer, then execs it.
+# Not `go run`: it rewrites every non-zero exit status to 1, and callers rely
+# on `tg await` exiting 2 on timeout. Building to a temp file and renaming it
+# into place also keeps a running broker safe; macOS kills a process whose
+# executable is overwritten in place.
+set -euo pipefail
+
+src="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/tg.go"
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/tg"
+bin="$cache/tg"
+
+if [ ! -x "$bin" ] || [ "$src" -nt "$bin" ]; then
+  go=(go)
+  command -v go >/dev/null 2>&1 || go=(mise exec -- go)
+  mkdir -p "$cache"
+  tmp=$(mktemp "$cache/.tg.XXXXXX")
+  trap 'rm -f "$tmp"' EXIT
+  (cd "$(dirname "$src")" && "${go[@]}" build -o "$tmp" "$src")
+  mv -f "$tmp" "$bin"
+  trap - EXIT
+fi
+exec "$bin" "$@"

@@ -1,0 +1,505 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+const testToken = "123456:TEST-not-a-real-token"
+
+// fakeAPI is a stand-in for api.telegram.org. Each method answers from a
+// queue of canned results; an exhausted getUpdates queue answers with no
+// updates after a short pause, like an idle long poll.
+type fakeAPI struct {
+	t   *testing.T
+	srv *httptest.Server
+
+	mu      sync.Mutex
+	calls   []fakeCall
+	results map[string][]string // method -> queued raw JSON responses
+}
+
+type fakeCall struct {
+	method string
+	params url.Values
+}
+
+func newFakeAPI(t *testing.T) *fakeAPI {
+	f := &fakeAPI{t: t, results: map[string][]string{}}
+	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
+	t.Cleanup(f.srv.Close)
+	return f
+}
+
+func (f *fakeAPI) queue(method, rawResponse string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.results[method] = append(f.results[method], rawResponse)
+}
+
+func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
+	prefix := "/bot" + testToken + "/"
+	if !strings.HasPrefix(r.URL.Path, prefix) {
+		http.Error(w, `{"ok":false,"error_code":401,"description":"Unauthorized"}`, http.StatusUnauthorized)
+		return
+	}
+	method := strings.TrimPrefix(r.URL.Path, prefix)
+	r.ParseForm()
+
+	f.mu.Lock()
+	f.calls = append(f.calls, fakeCall{method: method, params: r.PostForm})
+	var resp string
+	if q := f.results[method]; len(q) > 0 {
+		resp, f.results[method] = q[0], q[1:]
+	}
+	f.mu.Unlock()
+
+	if resp == "" {
+		if method == "getUpdates" {
+			time.Sleep(10 * time.Millisecond)
+		}
+		resp = `{"ok":true,"result":[]}`
+		if method == "sendMessage" {
+			resp = `{"ok":true,"result":{"message_id":1}}`
+		}
+	}
+	var probe apiResponse
+	json.Unmarshal([]byte(resp), &probe)
+	if !probe.OK && probe.ErrorCode != 0 {
+		w.WriteHeader(probe.ErrorCode)
+	}
+	io.WriteString(w, resp)
+}
+
+func (f *fakeAPI) callsTo(method string) []fakeCall {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []fakeCall
+	for _, c := range f.calls {
+		if c.method == method {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func testConfig(t *testing.T, f *fakeAPI) config {
+	return config{
+		token:    testToken,
+		chatID:   "42",
+		apiBase:  f.srv.URL,
+		stateDir: t.TempDir(),
+		host:     "Test<Mac>",
+	}
+}
+
+func TestFormatTextEscapesAndPrefixes(t *testing.T) {
+	got := formatText("Jeff's <Mac>", "a & b", "x < y > z")
+	want := "<b>[Jeff's &lt;Mac&gt;]</b> <b>a &amp; b</b>\nx &lt; y &gt; z"
+	if got != want {
+		t.Fatalf("formatText =\n%q\nwant\n%q", got, want)
+	}
+	if got := formatText("h", "", "body"); got != "<b>[h]</b>\nbody" {
+		t.Fatalf("no title: got %q", got)
+	}
+}
+
+func TestFormatTextTruncatesLongBodies(t *testing.T) {
+	got := formatText("h", "", strings.Repeat("é", maxBodyRunes+100))
+	if !strings.HasSuffix(got, "… (truncated)") {
+		t.Fatalf("long body not marked truncated: ...%q", got[len(got)-30:])
+	}
+	if n := len([]rune(got)); n > 4096 {
+		t.Fatalf("formatted text is %d runes, over Telegram's 4096 limit", n)
+	}
+}
+
+func TestParseButton(t *testing.T) {
+	cases := []struct {
+		spec, label, data string
+		wantErr           bool
+	}{
+		{spec: "Yes=yes", label: "Yes", data: "yes"},
+		{spec: "a=b=c", label: "a", data: "b=c"},
+		{spec: "solo", label: "solo", data: "solo"},
+		{spec: "=x", wantErr: true},
+		{spec: "x=", wantErr: true},
+		{spec: "big=" + strings.Repeat("d", maxCallbackData+1), wantErr: true},
+	}
+	for _, c := range cases {
+		b, err := parseButton(c.spec)
+		if c.wantErr {
+			if err == nil {
+				t.Errorf("parseButton(%q): want error, got %+v", c.spec, b)
+			}
+			continue
+		}
+		if err != nil || b.Text != c.label || b.CallbackData != c.data {
+			t.Errorf("parseButton(%q) = %+v, %v; want %s/%s", c.spec, b, err, c.label, c.data)
+		}
+	}
+}
+
+func TestNotifyButtonsPrintMessageID(t *testing.T) {
+	f := newFakeAPI(t)
+	f.queue("sendMessage", `{"ok":true,"result":{"message_id":77}}`)
+	var out bytes.Buffer
+	err := cmdNotify(testConfig(t, f), []string{"-t", "approve?", "--button", "Yes=yes", "--button", "No=no", "Deploy", "prod?"}, nil, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "77\n" {
+		t.Fatalf("stdout = %q, want message id", out.String())
+	}
+	p := f.callsTo("sendMessage")[0].params
+	if p.Get("chat_id") != "42" || p.Get("parse_mode") != "HTML" {
+		t.Fatalf("unexpected params: %v", p)
+	}
+	if want := "<b>[Test&lt;Mac&gt;]</b> <b>approve?</b>\nDeploy prod?"; p.Get("text") != want {
+		t.Fatalf("text = %q, want %q", p.Get("text"), want)
+	}
+	if want := `{"inline_keyboard":[[{"text":"Yes","callback_data":"yes"},{"text":"No","callback_data":"no"}]]}`; p.Get("reply_markup") != want {
+		t.Fatalf("reply_markup = %s", p.Get("reply_markup"))
+	}
+}
+
+func TestNotifyPlainMessageFromStdinPrintsNothing(t *testing.T) {
+	f := newFakeAPI(t)
+	var out bytes.Buffer
+	if err := cmdNotify(testConfig(t, f), nil, strings.NewReader("build log\n"), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Len() != 0 {
+		t.Fatalf("plain notify printed %q", out.String())
+	}
+	p := f.callsTo("sendMessage")[0].params
+	if p.Get("reply_markup") != "" || !strings.HasSuffix(p.Get("text"), "\nbuild log\n") {
+		t.Fatalf("unexpected params: %v", p)
+	}
+}
+
+func TestNotifyForceReply(t *testing.T) {
+	f := newFakeAPI(t)
+	f.queue("sendMessage", `{"ok":true,"result":{"message_id":9}}`)
+	var out bytes.Buffer
+	if err := cmdNotify(testConfig(t, f), []string{"--force-reply", "Which region?"}, nil, &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "9\n" {
+		t.Fatalf("stdout = %q", out.String())
+	}
+	if !strings.Contains(f.callsTo("sendMessage")[0].params.Get("reply_markup"), `"force_reply":true`) {
+		t.Fatal("force_reply markup missing")
+	}
+}
+
+func TestNotifyRejectsBadUsage(t *testing.T) {
+	f := newFakeAPI(t)
+	cfg := testConfig(t, f)
+	for _, args := range [][]string{
+		{"--force-reply", "--button", "a=b", "msg"},
+		{"--bogus", "msg"},
+		{"-t"},
+	} {
+		err := cmdNotify(cfg, args, nil, io.Discard)
+		var ee *exitError
+		if !errors.As(err, &ee) || ee.code != 2 {
+			t.Errorf("cmdNotify(%q) = %v, want usage error", args, err)
+		}
+	}
+	if err := cmdNotify(cfg, nil, strings.NewReader("  \n"), io.Discard); err == nil {
+		t.Error("empty message: want error")
+	}
+	if len(f.callsTo("sendMessage")) != 0 {
+		t.Error("bad usage must not send anything")
+	}
+}
+
+func TestNotifyReportsTelegramError(t *testing.T) {
+	f := newFakeAPI(t)
+	f.queue("sendMessage", `{"ok":false,"error_code":400,"description":"Bad Request: chat not found"}`)
+	err := cmdNotify(testConfig(t, f), []string{"hi"}, nil, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "chat not found") {
+		t.Fatalf("err = %v, want Telegram's description", err)
+	}
+}
+
+// A network failure from net/http includes the request URL, and the URL
+// carries the bot token. Errors must never leak it into logs or stderr.
+func TestClientErrorsNeverContainToken(t *testing.T) {
+	f := newFakeAPI(t)
+	cfg := testConfig(t, f)
+	f.srv.Close()
+	err := newClient(cfg).call(context.Background(), "getMe", url.Values{}, nil)
+	if err == nil {
+		t.Fatal("want error from closed server")
+	}
+	if strings.Contains(err.Error(), testToken) {
+		t.Fatalf("error leaks token: %v", err)
+	}
+}
+
+func TestAwaitReturnsAndConsumesReply(t *testing.T) {
+	state := t.TempDir()
+	os.MkdirAll(replyDir(state), 0o755)
+	if err := writeReply(replyDir(state), 5, "pong"); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	if err := cmdAwait(state, []string{"5", "--timeout", "1"}, &out, &stderr); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "pong" {
+		t.Fatalf("stdout = %q", out.String())
+	}
+	if _, err := os.Stat(filepath.Join(replyDir(state), "5")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("reply file not consumed")
+	}
+	if !strings.Contains(stderr.String(), "not running") {
+		t.Fatalf("want broker-not-running warning, got %q", stderr.String())
+	}
+}
+
+func TestAwaitTimesOutWithExitCode2(t *testing.T) {
+	defer func(d time.Duration) { awaitPoll = d }(awaitPoll)
+	awaitPoll = 10 * time.Millisecond
+	err := cmdAwait(t.TempDir(), []string{"5", "--timeout", "1"}, io.Discard, io.Discard)
+	var ee *exitError
+	if !errors.As(err, &ee) || ee.code != 2 || !strings.Contains(ee.msg, "timed out") {
+		t.Fatalf("err = %v, want timeout with exit 2", err)
+	}
+}
+
+func TestAwaitRejectsBadArgs(t *testing.T) {
+	for _, args := range [][]string{nil, {"abc"}, {"5", "--timeout", "-1"}, {"5", "--timeout"}, {"--x"}} {
+		err := cmdAwait(t.TempDir(), args, io.Discard, io.Discard)
+		var ee *exitError
+		if !errors.As(err, &ee) || ee.code != 2 {
+			t.Errorf("cmdAwait(%q) = %v, want usage error", args, err)
+		}
+	}
+}
+
+func TestLockAllowsOnlyOneBroker(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "brokerd.pid")
+	if _, ok := brokerRunning(path); ok {
+		t.Fatal("no lock file yet, but broker reported running")
+	}
+	f, err := acquireLock(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, ok := brokerRunning(path)
+	if !ok || pid != os.Getpid() {
+		t.Fatalf("brokerRunning = %d, %v; want our pid", pid, ok)
+	}
+	_, err = acquireLock(path)
+	var are *alreadyRunningError
+	if !errors.As(err, &are) || are.pid != os.Getpid() {
+		t.Fatalf("second acquireLock = %v, want already running with our pid", err)
+	}
+	f.Close()
+	if _, ok := brokerRunning(path); ok {
+		t.Fatal("lock released, but broker still reported running")
+	}
+	f2, err := acquireLock(path)
+	if err != nil {
+		t.Fatalf("re-acquire after release: %v", err)
+	}
+	f2.Close()
+}
+
+func TestAllowedUserIDFailsClosed(t *testing.T) {
+	for _, bad := range []string{"", "abc", "-5", "0", "12x"} {
+		if _, err := allowedUserID(bad); err == nil {
+			t.Errorf("allowedUserID(%q): want error", bad)
+		}
+	}
+	if id, err := allowedUserID("42"); err != nil || id != 42 {
+		t.Errorf("allowedUserID(42) = %d, %v", id, err)
+	}
+}
+
+// runBroker runs the broker against f until cond holds, then stops it and
+// returns its log.
+func runBroker(t *testing.T, cfg config, cond func() bool) string {
+	t.Helper()
+	var logs syncBuffer
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- cmdBrokerd(ctx, cfg, log.New(&logs, "", 0)) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			cancel()
+			<-done
+			t.Fatalf("condition not met; broker log:\n%s", logs.String())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("broker: %v", err)
+	}
+	return logs.String()
+}
+
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+func TestBrokerRoutesRepliesAndDropsTheRest(t *testing.T) {
+	f := newFakeAPI(t)
+	cfg := testConfig(t, f)
+	f.queue("getUpdates", `{"ok":true,"result":[
+		{"update_id":100,"callback_query":{"id":"cb1","from":{"id":42},"message":{"message_id":7},"data":"yes"}},
+		{"update_id":101,"callback_query":{"id":"cb2","from":{"id":666},"message":{"message_id":8},"data":"evil"}},
+		{"update_id":102,"message":{"message_id":20,"from":{"id":42},"text":"us-east","reply_to_message":{"message_id":9}}},
+		{"update_id":103,"message":{"message_id":21,"from":{"id":42},"text":"hello?"}},
+		{"update_id":104,"message":{"message_id":22,"from":{"id":666},"text":"x","reply_to_message":{"message_id":10}}}
+	]}`)
+	dir := replyDir(cfg.stateDir)
+	logs := runBroker(t, cfg, func() bool {
+		b, _ := os.ReadFile(filepath.Join(cfg.stateDir, "offset"))
+		return string(b) == "105"
+	})
+
+	for id, want := range map[string]string{"7": "yes", "9": "us-east"} {
+		got, err := os.ReadFile(filepath.Join(dir, id))
+		if err != nil || string(got) != want {
+			t.Errorf("reply %s = %q, %v; want %q", id, got, err, want)
+		}
+	}
+	for _, id := range []string{"8", "10", "20", "21"} {
+		if fileExists(filepath.Join(dir, id)) {
+			t.Errorf("reply %s should not have been routed", id)
+		}
+	}
+	if acks := f.callsTo("answerCallbackQuery"); len(acks) != 1 || acks[0].params.Get("callback_query_id") != "cb1" {
+		t.Errorf("answerCallbackQuery calls = %v, want one for cb1", acks)
+	}
+	for _, want := range []string{
+		"routed button tap to 7 (3 bytes)",
+		"routed reply to 9 (7 bytes)",
+		"drop update 101: button tap from unknown user 666",
+		"drop update 103: plain message, not a reply",
+		"drop update 104: message from unknown user 666",
+	} {
+		if !strings.Contains(logs, want) {
+			t.Errorf("log missing %q; got:\n%s", want, logs)
+		}
+	}
+	if strings.Contains(logs, "us-east") {
+		t.Error("log must not contain reply text")
+	}
+}
+
+func TestBrokerResumesFromSavedOffset(t *testing.T) {
+	f := newFakeAPI(t)
+	cfg := testConfig(t, f)
+	os.MkdirAll(cfg.stateDir, 0o755)
+	os.WriteFile(filepath.Join(cfg.stateDir, "offset"), []byte("991524063\n"), 0o644)
+	runBroker(t, cfg, func() bool { return len(f.callsTo("getUpdates")) > 0 })
+	if got := f.callsTo("getUpdates")[0].params.Get("offset"); got != "991524063" {
+		t.Fatalf("first poll offset = %q, want the saved one", got)
+	}
+}
+
+func TestBrokerLogsAndRetriesPollErrors(t *testing.T) {
+	defer func(a, b time.Duration) { backoffMin, backoffMax = a, b }(backoffMin, backoffMax)
+	backoffMin, backoffMax = time.Millisecond, 4*time.Millisecond
+
+	f := newFakeAPI(t)
+	cfg := testConfig(t, f)
+	f.queue("getUpdates", `{"ok":false,"error_code":409,"description":"Conflict: terminated by other getUpdates request"}`)
+	f.queue("getUpdates", `{"ok":true,"result":[{"update_id":5,"callback_query":{"id":"c","from":{"id":42},"message":{"message_id":3},"data":"ok"}}]}`)
+	logs := runBroker(t, cfg, func() bool { return fileExists(filepath.Join(replyDir(cfg.stateDir), "3")) })
+	if !strings.Contains(logs, "Conflict") || !strings.Contains(logs, "another process is polling this bot") {
+		t.Fatalf("409 not explained in log:\n%s", logs)
+	}
+	if strings.Contains(logs, testToken) {
+		t.Fatal("log leaks token")
+	}
+}
+
+func TestBrokerRefusesSecondInstance(t *testing.T) {
+	f := newFakeAPI(t)
+	cfg := testConfig(t, f)
+	lock, err := acquireLock(lockPath(cfg.stateDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	err = cmdBrokerd(context.Background(), cfg, log.New(io.Discard, "", 0))
+	if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("already running (pid %d)", os.Getpid())) {
+		t.Fatalf("err = %v, want already running", err)
+	}
+}
+
+func TestBrokerRejectsBadAllowlist(t *testing.T) {
+	f := newFakeAPI(t)
+	cfg := testConfig(t, f)
+	cfg.chatID = ""
+	if err := cmdBrokerd(context.Background(), cfg, log.New(io.Discard, "", 0)); err == nil {
+		t.Fatal("empty chat id: want error")
+	}
+	if len(f.callsTo("getUpdates")) != 0 {
+		t.Fatal("must not poll without a valid allowlist")
+	}
+}
+
+func TestStatusReportsBrokerAndReplies(t *testing.T) {
+	state := t.TempDir()
+	os.MkdirAll(replyDir(state), 0o755)
+	writeReply(replyDir(state), 1, "a")
+	writeReply(replyDir(state), 2, "b")
+
+	var out bytes.Buffer
+	cmdStatus(state, &out)
+	if !strings.Contains(out.String(), "broker: not running") || !strings.Contains(out.String(), "unclaimed replies: 2") {
+		t.Fatalf("status = %q", out.String())
+	}
+
+	lock, err := acquireLock(lockPath(state))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	out.Reset()
+	cmdStatus(state, &out)
+	if !strings.Contains(out.String(), fmt.Sprintf("broker: running (pid %d)", os.Getpid())) {
+		t.Fatalf("status = %q", out.String())
+	}
+}
