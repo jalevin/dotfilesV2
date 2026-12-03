@@ -8,7 +8,8 @@
 #
 # Agent integrations use the same stamped MISE_ENV through
 # `mise run agent-settings`; sources live in home/.ai/settings/.
-# Hive configs live in iCloud, reached by [tasks.hive-link].
+# Private machine config, including hive's, lives in iCloud under config/<env>/,
+# reached by [tasks.icloud-config-link].
 
 # Personal-machine apps. Both self-update (auto_updates: true), so mise installs
 # the current version once and then leaves them to their own updaters.

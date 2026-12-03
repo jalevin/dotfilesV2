@@ -8,7 +8,8 @@
 #
 # Agent integrations use the same stamped MISE_ENV through
 # `mise run agent-settings`; sources live in home/.ai/settings/.
-# Hive configs live in iCloud, reached by [tasks.hive-link].
+# Private machine config, including hive's, lives in iCloud under config/<env>/,
+# reached by [tasks.icloud-config-link].
 
 # Work-only packages. gcloud is here rather than in the shared set because the
 # personal machine has no GKE clusters to authenticate against; it also drags in

@@ -200,8 +200,39 @@ check (`icloud-check`); the old `first-run` task is gone.
 - [ ] Work machine: after `dotsync`, `mise trust` the orchestrator workspace's
       `mise.toml` (`~/.config/hive/desktop/workspaces/orchestrator/`), or
       `mi peek` refuses to run there.
-- [ ] iCloud `hive/{grafana,personal}/config.yaml` header comment still points
-      at the retired `machines/<env>/hive-config.yaml` paths.
+- [ ] iCloud `config/{grafana,personal}/hive/config.yaml` header comment still
+      points at the retired `machines/<env>/hive-config.yaml` paths.
+
+## iCloud config folder
+
+Private machine config moved from `iCloud Drive/hive/<env>/` to
+`iCloud Drive/config/<env>/`, with hive under `config/<env>/hive/` and
+dev-reapprove's allowlist under `config/<env>/dev-reapprove/`.
+`~/.config/machine` links to the profile's folder. See AGENTS.md, "Private
+machine config lives in iCloud".
+
+- [x] Add `[tasks.icloud-config-link]` (replaces `hive-link`) and
+      `[tasks.icloud-config-migrate]`.
+- [x] Move dev-reapprove's allowlists to `config/<env>/dev-reapprove/`.
+- [ ] Work machine: stop Hive Desktop, its `agentws-*` tmux sessions and any
+      Codex process working in a hive workspace, then
+      `APPLY=1 mise run icloud-config-migrate`. Reopen Hive and check that
+      sessions, flows and workspaces load; recreate any session that fails to
+      open from an old workspace path.
+- [ ] Personal machine: after iCloud syncs the move,
+      `APPLY=1 mise run icloud-config-migrate` there too, to rewrite its local
+      Codex and Claude paths and relink.
+- [ ] Delete `~/.local/state/icloud-config-migrate/` (backups of the files the
+      migration rewrote) on each machine once it is verified.
+- [ ] Fix the old iCloud paths in Hive's databases after the move. Before it,
+      `~/.local/share/hive/hive.db` held 2 references (a session working
+      directory under `workspaces/ai-knowledge-sharing`) and
+      `~/.local/share/hive/desktop/desktop-pipeline.db` held 31 (flow file
+      paths). `icloud-config-migrate` only reports them. Work out the schema,
+      then either rewrite the paths with Hive Desktop closed, after backing up
+      both databases (and their `-wal`/`-shm` files), or confirm Hive rescans
+      flows on launch and recreate the affected sessions. Do it on both
+      machines.
 
 ## Dev lifecycle skills
 

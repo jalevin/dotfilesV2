@@ -77,7 +77,7 @@ min_version = "2026.10.21"
 "~/.config/mise" = "home/.config/mise"
 
 # No hive entries on purpose — its configs live in iCloud, not this repo. See
-# [tasks.hive-link].
+# [tasks.icloud-config-link].
 
 # ~/.local/bin holds plenty we don't manage, so each binary is listed
 # explicitly rather than linking the directory. The telegram commands link
@@ -514,69 +514,24 @@ ln -sfn "$HOME/projects/go" "$HOME/go"
 echo "linked ~/go -> ~/projects/go"
 """
 
-[tasks.hive-link]
-# hive's configs are NOT in this repo. They can carry private roadmap detail and
-# this repo is public, so they live in iCloud under hive/<env>/ and reach the
-# machine as one whole-directory symlink.
-#
-# Whole-directory, not per-file: Hive Desktop saves by temp-file-plus-rename,
-# which replaces a per-file symlink with a real file — rename() swaps the
-# directory entry rather than following it — and nothing errors, so the link
-# just silently detaches. A link at the directory level is written *through*.
-#
-# Both the CLI and the app read ~/.config/hive by default, so no HIVE_CONFIG or
-# HIVE_DESKTOP_CONFIG_DIR plumbing is needed. That matters for the app: it is
-# launched from the Dock and would never see a .zshrc export.
-#
-# Every failure path exits 0 on purpose: this runs inside [tasks.bootstrap], and
-# a hard failure would abort the whole converge — fonts, neovim, macOS defaults —
-# because iCloud had not finished syncing. It reports loudly and moves on; run
-# `mise run hive-link` again once the folder is there.
-description = "Point ~/.config/hive at this machine's iCloud hive config"
-run = '''
-#!/usr/bin/env bash
-set -euo pipefail
+[tasks.icloud-config-link]
+# Private, machine-specific config (hive's, dev-reapprove's allowlist, and
+# anything else that must not land in this public repo) lives in iCloud Drive
+# under config/<env>/, one folder per machine profile, so iCloud never merges a
+# file written by two machines. This links ~/.config/machine to that folder and
+# ~/.config/hive to its hive/ subfolder. Both the hive CLI and Hive Desktop read
+# ~/.config/hive by default, so no HIVE_CONFIG plumbing is needed; that matters
+# for the app, which launches from the Dock and never sees a .zshrc export.
+# Details and failure behavior: tasks/icloud-config-link.sh.
+description = "Link ~/.config/machine and ~/.config/hive to this machine's iCloud config"
+run = "bash tasks/icloud-config-link.sh"
 
-ICLOUD="$HOME/Library/Mobile Documents/com~apple~CloudDocs/hive"
-LINK="$HOME/.config/hive"
-
-if [ -z "${MISE_ENV:-}" ]; then
-  echo "hive-link: MISE_ENV is not set; run \`mise run stamp\` first" >&2
-  exit 0
-fi
-
-# MISE_ENV may be a comma-separated list; take the first that has a folder
-target=""
-for e in ${MISE_ENV//,/ }; do
-  if [ -d "$ICLOUD/$e" ]; then target="$ICLOUD/$e"; break; fi
-done
-
-if [ -z "$target" ]; then
-  echo "hive-link: no iCloud config for MISE_ENV=$MISE_ENV under $ICLOUD" >&2
-  echo "  expected one of: $(printf '%s ' ${MISE_ENV//,/ })" >&2
-  echo "  create it (or wait for iCloud to sync), then: mise run hive-link" >&2
-  exit 0
-fi
-
-if [ -L "$LINK" ]; then
-  current="$(readlink "$LINK")"
-  [ "$current" = "$target" ] && { echo "hive-link: already -> $target"; exit 0; }
-  ln -sfn "$target" "$LINK"
-  echo "hive-link: repointed $LINK -> $target (was $current)"
-  exit 0
-fi
-
-# A real directory here holds live config we must not clobber.
-if [ -e "$LINK" ]; then
-  echo "hive-link: $LINK exists and is not a symlink; refusing to replace it" >&2
-  echo "  move it aside, then re-run:  mv \"$LINK\" \"$LINK.bak\"" >&2
-  exit 0
-fi
-
-mkdir -p "$(dirname "$LINK")"
-ln -s "$target" "$LINK"
-echo "hive-link: linked $LINK -> $target"
-'''
+[tasks.icloud-config-migrate]
+# One-time move from iCloud hive/<env>/ to config/<env>/hive/. Dry run unless
+# APPLY=1. Run it on each machine: the first moves the folders, and each
+# rewrites its own local absolute paths and relinks. See the script header.
+description = "Move hive's iCloud config into config/<env>/hive (APPLY=1 to act)"
+run = "bash tasks/icloud-config-migrate.sh"
 
 [tasks.codex-skills]
 description = "Link tracked skills into Codex (CHECK=1 to report only)"
@@ -607,8 +562,9 @@ description = "Install/refresh the svx menu bar LaunchAgent"
 run = "svx bar --install"
 
 [tasks.icloud-check]
-# Fails hard: hive's config and Jump Desktop are read from iCloud Drive, so a
-# machine without it converges into a half-working state. This checks iCloud
+# Fails hard: private machine config (config/<env>/, including hive's) and Jump
+# Desktop are read from iCloud Drive, so a machine without it converges into a
+# half-working state. This checks iCloud
 # Drive only, not Desktop & Documents sync — nothing here depends on that, and
 # the work machine keeps it off. Apple exposes no supported way to enable iCloud
 # Drive from a script, so this can only stop and say how.
@@ -693,7 +649,7 @@ run = "mise self-update"
 # buried under other output and the converge hung waiting on an invisible
 # password. `raw` hands it the terminal directly.
 description = "Imperative setup remainder (mise bootstrap's final step)"
-depends = ["fonts", "go-link", "icloud-check", "dirwatch-service", "svx-menubar", "hive-link", "codex-skills", "pi-setup", "agent-settings", "neovim-setup", "tmux-setup", "install-scripts"]
+depends = ["fonts", "go-link", "icloud-check", "dirwatch-service", "svx-menubar", "icloud-config-link", "codex-skills", "pi-setup", "agent-settings", "neovim-setup", "tmux-setup", "install-scripts"]
 run = "./install/macos"
 raw = true
 

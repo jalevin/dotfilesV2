@@ -40,12 +40,13 @@ old Mac before starting the next transfer.
 
 ## Phase 1: Apple ID & iCloud (System Settings) — before anything else
 
-`./bootstrap.sh` stops at `icloud-check` until iCloud Drive is on: hive's config
-and Jump Desktop are read from it, and the Obsidian vault syncs through it.
+`./bootstrap.sh` stops at `icloud-check` until iCloud Drive is on: this
+machine's private config (`config/<env>/`, including hive's) and Jump Desktop
+are read from it, and the Obsidian vault syncs through it.
 
 - [ ] Sign in to Apple ID (if not done during macOS setup)
 - [ ] **iCloud Drive**: System Settings > Apple ID > iCloud > iCloud Drive -> on
-  - Wait for sync — in particular `~/Library/Mobile Documents/com~apple~CloudDocs/hive/<env>/`
+  - Wait for sync — in particular `~/Library/Mobile Documents/com~apple~CloudDocs/config/<env>/`
 - [ ] Optional, per machine — **Desktop & Documents sync** (on for `personal`, off
       for `grafana`): iCloud Drive > Options > "Desktop & Documents Folders".
       Nothing in this repo depends on it.
@@ -123,8 +124,8 @@ All of these are installed by bootstrap; this is only what can't be automated.
 - [ ] **Brave / Chrome**: sign in to sync bookmarks and extensions
 - [ ] **Tailscale**: open, approve the system extension/VPN prompt, sign in
 - [ ] **Hive Desktop**: open only after `ls -la ~/.config/hive` shows the iCloud
-      link — launched earlier, it creates a real directory that `hive-link`
-      then refuses to replace
+      link — launched earlier, it creates a real directory that
+      `icloud-config-link` then refuses to replace
 
 ### Telegram agent notifications (per-machine bot)
 
@@ -200,6 +201,7 @@ find ~/projects -maxdepth 2 -name ".env*" -type f
 
 - [ ] `mise run check` — packages, dotfiles, macOS defaults and codex-skills, all read-only
 - [ ] `mise bootstrap dotfiles diff` reports "all files are applied"
-- [ ] `ls -la ~/.config/hive` points into iCloud `hive/<env>`
+- [ ] `ls -la ~/.config/machine ~/.config/hive` point into iCloud `config/<env>`
+      and `config/<env>/hive`
 - [ ] `git commit --amend --no-edit` works (SSH signing via 1Password)
 - [ ] Neovim plugins loaded: open nvim, run `:Lazy`

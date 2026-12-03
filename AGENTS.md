@@ -358,21 +358,41 @@ Overlay entries **merge** with the base and **override** a matching key — both
 `brew-cask:gcloud-cli` in `mise.grafana.toml`; the `machines/` directory is gone,
 because hive was its only occupant.
 
-### Hive — configs live in iCloud, not this repo
+### Private machine config lives in iCloud, not this repo
 
-hive is the one tool whose config is **not** in this repo. Its configs can carry
-private roadmap detail and this repo is public, so they live in iCloud:
+Config that is private or machine-specific does **not** live in this repo.
+hive's configs can carry private roadmap detail, and dev-reapprove's allowlist
+names internal repositories, while this repo is public. They live in iCloud
+Drive, one folder per machine profile:
 
 ```
-~/Library/Mobile Documents/com~apple~CloudDocs/hive/
-├── grafana/     # config.yaml + desktop/{actions.yml,flows,settings.yaml,workspaces}
-└── personal/    # same shape, its own config.yaml, no flows or ai-platform workspace
+~/Library/Mobile Documents/com~apple~CloudDocs/config/
+├── grafana/
+│   ├── hive/           # config.yaml + desktop/{actions.yml,flows,settings.yaml,workspaces}
+│   └── dev-reapprove/  # scopes.txt: repositories the skill may act on
+└── personal/
+    ├── hive/           # same shape, its own config.yaml, no flows or ai-platform workspace
+    └── dev-reapprove/
 ```
 
-`mise run hive-link` points `~/.config/hive` at the folder matching `$MISE_ENV`
-as **one whole-directory symlink**, and runs as part of `[tasks.bootstrap]`.
+`mise run icloud-config-link` links `~/.config/machine` to the folder matching
+`$MISE_ENV`, and `~/.config/hive` to its `hive/` subfolder, each as **one
+whole-directory symlink**. It runs as part of `[tasks.bootstrap]`. A new tool's
+private config goes in a new subfolder, reached through `~/.config/machine` or
+its own link from the same task.
 
-Three things make that the right shape:
+Links always point from the home directory into iCloud, never the other way:
+iCloud Drive does not reliably sync symlinks stored inside it.
+
+The layout used to be `iCloud Drive/hive/<env>/`.
+`mise run icloud-config-migrate` (dry run; `APPLY=1` to act) moves it, rewrites
+the old absolute paths in local app state (Codex trust entries,
+`~/.claude.json`) and in files that hardcode their own path, then relinks. It
+refuses while Hive Desktop or any process with a working directory in the old
+folder is running. Hive's own databases record absolute paths too; the task
+reports them but does not edit them.
+
+Three things make the hive link the right shape:
 
 - **Whole-directory, never per-file.** Hive Desktop saves by
   temp-file-plus-`rename()`, which replaces a per-file symlink with a real file
@@ -400,7 +420,7 @@ carries a whole `config.yaml` and the shared bulk is duplicated. Keep divergence
 in the `rules:` section so the two stay easy to diff:
 
 ```bash
-cd ~/Library/Mobile\ Documents/com~apple~CloudDocs/hive && diff grafana/config.yaml personal/config.yaml
+cd ~/Library/Mobile\ Documents/com~apple~CloudDocs/config && diff grafana/hive/config.yaml personal/hive/config.yaml
 ```
 
 ### Agent Deck (`home/.config/agent-deck/config.toml`)
