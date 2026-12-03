@@ -43,6 +43,17 @@ const (
 	// below that so the prefix, title, and HTML escaping still fit.
 	maxBodyRunes    = 3500
 	maxCallbackData = 64
+
+	// Reply and marker files older than this are swept. Telegram itself
+	// drops undelivered updates after about a day.
+	replyMaxAge   = 24 * time.Hour
+	sweepInterval = time.Hour
+
+	// noopData is the callback_data of the "✓ <label>" button that replaces
+	// a question's buttons once a tap is routed.
+	noopData = "tg:noop"
+	// ackReaction must be one of Telegram's allowed reaction emoji.
+	ackReaction = "👍"
 )
 
 const usageText = `tg — Telegram toolkit for this machine's bot.
@@ -269,11 +280,21 @@ type user struct {
 	Username string `json:"username"`
 }
 
+type chat struct {
+	ID int64 `json:"id"`
+}
+
+type inlineMarkup struct {
+	InlineKeyboard [][]button `json:"inline_keyboard"`
+}
+
 type message struct {
-	MessageID      int64    `json:"message_id"`
-	From           *user    `json:"from"`
-	Text           string   `json:"text"`
-	ReplyToMessage *message `json:"reply_to_message"`
+	MessageID      int64         `json:"message_id"`
+	From           *user         `json:"from"`
+	Chat           *chat         `json:"chat"`
+	Text           string        `json:"text"`
+	ReplyToMessage *message      `json:"reply_to_message"`
+	ReplyMarkup    *inlineMarkup `json:"reply_markup"`
 }
 
 type callbackQuery struct {
@@ -403,9 +424,74 @@ func cmdNotify(cfg config, args []string, stdin io.Reader, stdout io.Writer) err
 		return fmt.Errorf("send failed: %w", err)
 	}
 	if forceReply || len(buttons) > 0 {
+		if err := markPending(replyDir(cfg.stateDir), sent.MessageID); err != nil {
+			fmt.Fprintf(os.Stderr, "tg notify: warning — could not mark %d as waiting: %v\n", sent.MessageID, err)
+		}
 		fmt.Fprintln(stdout, sent.MessageID)
 	}
 	return nil
+}
+
+// ---- question markers ----------------------------------------------------
+//
+// Next to replies/<id>, a question can have two marker files:
+//
+//	<id>.pending  written by tg notify: someone will tg await this id
+//	<id>.closed   written by tg await when it finishes; holds "answered" or
+//	              "timed out"
+//
+// The broker refuses a reply only when .closed exists. A question with no
+// marker at all (sent by an older tg-notify, or swept) is still routed.
+
+func markerPath(dir string, id int64, kind string) string {
+	return filepath.Join(dir, strconv.FormatInt(id, 10)+"."+kind)
+}
+
+func markPending(dir string, id int64) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(markerPath(dir, id, "pending"), nil, 0o600)
+}
+
+func closeQuestion(dir string, id int64, reason string) {
+	os.Remove(markerPath(dir, id, "pending"))
+	os.WriteFile(markerPath(dir, id, "closed"), []byte(reason), 0o600)
+}
+
+// closedReason returns why a question no longer takes replies, or "" if it
+// still does.
+func closedReason(dir string, id int64) string {
+	b, err := os.ReadFile(markerPath(dir, id, "closed"))
+	if err != nil {
+		return ""
+	}
+	if r := strings.TrimSpace(string(b)); r != "" {
+		return r
+	}
+	return "closed"
+}
+
+// sweep deletes reply, marker, and temp files older than maxAge.
+func sweep(dir string, maxAge time.Duration, now time.Time) (int, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return 0, nil
+		}
+		return 0, err
+	}
+	removed := 0
+	for _, e := range entries {
+		info, err := e.Info()
+		if err != nil || info.IsDir() || now.Sub(info.ModTime()) <= maxAge {
+			continue
+		}
+		if os.Remove(filepath.Join(dir, e.Name())) == nil {
+			removed++
+		}
+	}
+	return removed, nil
 }
 
 // ---- await ---------------------------------------------------------------
@@ -452,7 +538,8 @@ func cmdAwait(state string, args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintln(stderr, "tg await: warning — the broker is not running (start it with tg brokerd)")
 	}
 
-	path := filepath.Join(replyDir(state), strconv.FormatInt(id, 10))
+	dir := replyDir(state)
+	path := filepath.Join(dir, strconv.FormatInt(id, 10))
 	var deadline time.Time
 	if timeout > 0 {
 		deadline = time.Now().Add(timeout)
@@ -464,12 +551,14 @@ func cmdAwait(state string, args []string, stdout, stderr io.Writer) error {
 				return err
 			}
 			os.Remove(path)
+			closeQuestion(dir, id, "answered")
 			return nil
 		}
 		if !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 		if !deadline.IsZero() && time.Now().After(deadline) {
+			closeQuestion(dir, id, "timed out")
 			return &exitError{code: 2, msg: fmt.Sprintf("timed out after %s waiting for reply to %d", timeout, id)}
 		}
 		time.Sleep(awaitPoll)
@@ -564,6 +653,7 @@ func cmdBrokerd(ctx context.Context, cfg config, logger *log.Logger) error {
 
 	b := &broker{c: newClient(cfg), allowed: allowed, state: cfg.stateDir, log: logger}
 	logger.Printf("listening for replies from user %d (pid %d)", allowed, os.Getpid())
+	b.sweep(time.Now())
 	b.loop(ctx)
 	logger.Printf("stopped")
 	return nil
@@ -572,7 +662,12 @@ func cmdBrokerd(ctx context.Context, cfg config, logger *log.Logger) error {
 func (b *broker) loop(ctx context.Context) {
 	offset := b.loadOffset()
 	wait := backoffMin
+	lastSweep := time.Now()
 	for ctx.Err() == nil {
+		if now := time.Now(); now.Sub(lastSweep) >= sweepInterval {
+			b.sweep(now)
+			lastSweep = now
+		}
 		params := url.Values{
 			"timeout":         {strconv.Itoa(int(pollTimeout / time.Second))},
 			"allowed_updates": {`["message","callback_query"]`},
@@ -613,56 +708,177 @@ func conflictHint(err error) string {
 	return ""
 }
 
+func (b *broker) sweep(now time.Time) {
+	n, err := sweep(replyDir(b.state), replyMaxAge, now)
+	if err != nil {
+		b.log.Printf("sweep failed: %v", err)
+	} else if n > 0 {
+		b.log.Printf("swept %d reply files older than %s", n, replyMaxAge)
+	}
+}
+
 func (b *broker) handle(ctx context.Context, u update) {
 	switch {
 	case u.CallbackQuery != nil:
-		q := u.CallbackQuery
-		if q.From.ID != b.allowed {
-			b.log.Printf("drop update %d: button tap from unknown user %d", u.UpdateID, q.From.ID)
-			return
-		}
-		if err := b.c.call(ctx, "answerCallbackQuery", url.Values{"callback_query_id": {q.ID}}, nil); err != nil {
-			b.log.Printf("ack button tap failed: %v", err)
-		}
-		if q.Message == nil {
-			b.log.Printf("drop update %d: button tap without its message", u.UpdateID)
-			return
-		}
-		b.route(q.Message.MessageID, q.Data, "button tap")
-
+		b.handleTap(ctx, u.UpdateID, u.CallbackQuery)
 	case u.Message != nil:
-		m := u.Message
-		if m.From == nil || m.From.ID != b.allowed {
-			var from int64
-			if m.From != nil {
-				from = m.From.ID
-			}
-			b.log.Printf("drop update %d: message from unknown user %d", u.UpdateID, from)
-			return
-		}
-		if m.ReplyToMessage == nil {
-			b.log.Printf("drop update %d: plain message, not a reply to a question", u.UpdateID)
-			return
-		}
-		if m.Text == "" {
-			b.log.Printf("drop update %d: reply to %d has no text", u.UpdateID, m.ReplyToMessage.MessageID)
-			return
-		}
-		b.route(m.ReplyToMessage.MessageID, m.Text, "reply")
-
+		b.handleMessage(ctx, u.UpdateID, u.Message)
 	default:
 		b.log.Printf("drop update %d: unsupported update type", u.UpdateID)
 	}
 }
 
-// route atomically drops a reply payload where tg await <id> will find it.
-// The payload itself is never logged.
-func (b *broker) route(id int64, payload, kind string) {
-	if err := writeReply(replyDir(b.state), id, payload); err != nil {
-		b.log.Printf("route %s to %d failed: %v", kind, id, err)
+func (b *broker) handleTap(ctx context.Context, updateID int64, q *callbackQuery) {
+	if q.From.ID != b.allowed {
+		b.log.Printf("drop update %d: button tap from unknown user %d", updateID, q.From.ID)
 		return
 	}
+	if q.Data == noopData {
+		b.answerTap(ctx, q.ID, "Already received")
+		return
+	}
+	if q.Message == nil {
+		b.answerTap(ctx, q.ID, "Not routed: the question is too old")
+		b.log.Printf("drop update %d: button tap without its message", updateID)
+		return
+	}
+	id := q.Message.MessageID
+	if reason := closedReason(replyDir(b.state), id); reason != "" {
+		b.answerTap(ctx, q.ID, "Not routed: that question "+closedPhrase(reason))
+		b.setButtons(ctx, q.Message, nil)
+		b.log.Printf("drop update %d: button tap on %d, which %s", updateID, id, closedPhrase(reason))
+		return
+	}
+	if !b.route(id, q.Data, "button tap") {
+		b.answerTap(ctx, q.ID, "Routing failed — see the broker log")
+		return
+	}
+	label := buttonLabel(q.Message, q.Data)
+	b.answerTap(ctx, q.ID, "Received: "+label)
+	b.setButtons(ctx, q.Message, []button{{Text: "✓ " + label, CallbackData: noopData}})
+}
+
+// closedPhrase turns a .closed reason ("answered", "timed out") into a
+// phrase that completes "that question ...".
+func closedPhrase(reason string) string {
+	switch reason {
+	case "answered":
+		return "was already answered"
+	case "timed out":
+		return "already timed out"
+	}
+	return "is already " + reason
+}
+
+// buttonLabel finds the label of the tapped button, falling back to its data.
+func buttonLabel(m *message, data string) string {
+	if m.ReplyMarkup != nil {
+		for _, row := range m.ReplyMarkup.InlineKeyboard {
+			for _, btn := range row {
+				if btn.CallbackData == data {
+					return btn.Text
+				}
+			}
+		}
+	}
+	return data
+}
+
+func (b *broker) answerTap(ctx context.Context, callbackID, text string) {
+	if err := b.c.call(ctx, "answerCallbackQuery", url.Values{
+		"callback_query_id": {callbackID},
+		"text":              {text},
+	}, nil); err != nil {
+		b.log.Printf("ack button tap failed: %v", err)
+	}
+}
+
+// setButtons replaces a message's inline keyboard; nil removes it.
+func (b *broker) setButtons(ctx context.Context, m *message, row []button) {
+	keyboard := [][]button{}
+	if row != nil {
+		keyboard = [][]button{row}
+	}
+	markup, _ := json.Marshal(inlineMarkup{InlineKeyboard: keyboard})
+	if err := b.c.call(ctx, "editMessageReplyMarkup", url.Values{
+		"chat_id":      {strconv.FormatInt(b.chatOf(m), 10)},
+		"message_id":   {strconv.FormatInt(m.MessageID, 10)},
+		"reply_markup": {string(markup)},
+	}, nil); err != nil {
+		b.log.Printf("update buttons on %d failed: %v", m.MessageID, err)
+	}
+}
+
+// chatOf returns the chat a message lives in. The bot only talks to one user,
+// whose private chat id equals their user id.
+func (b *broker) chatOf(m *message) int64 {
+	if m.Chat != nil {
+		return m.Chat.ID
+	}
+	return b.allowed
+}
+
+// hint answers a message that could not be routed, as a reply to it.
+func (b *broker) hint(ctx context.Context, m *message, text string) {
+	if err := b.c.call(ctx, "sendMessage", url.Values{
+		"chat_id":             {strconv.FormatInt(b.chatOf(m), 10)},
+		"text":                {text},
+		"reply_to_message_id": {strconv.FormatInt(m.MessageID, 10)},
+	}, nil); err != nil {
+		b.log.Printf("send hint failed: %v", err)
+	}
+}
+
+func (b *broker) react(ctx context.Context, m *message) {
+	reaction, _ := json.Marshal([]map[string]string{{"type": "emoji", "emoji": ackReaction}})
+	if err := b.c.call(ctx, "setMessageReaction", url.Values{
+		"chat_id":    {strconv.FormatInt(b.chatOf(m), 10)},
+		"message_id": {strconv.FormatInt(m.MessageID, 10)},
+		"reaction":   {string(reaction)},
+	}, nil); err != nil {
+		b.log.Printf("react to %d failed: %v", m.MessageID, err)
+	}
+}
+
+func (b *broker) handleMessage(ctx context.Context, updateID int64, m *message) {
+	if m.From == nil || m.From.ID != b.allowed {
+		var from int64
+		if m.From != nil {
+			from = m.From.ID
+		}
+		b.log.Printf("drop update %d: message from unknown user %d", updateID, from)
+		return
+	}
+	if m.ReplyToMessage == nil {
+		b.hint(ctx, m, "Not routed: swipe-reply to a specific question (or tap its buttons) so I know which session it's for.")
+		b.log.Printf("drop update %d: plain message, not a reply to a question", updateID)
+		return
+	}
+	id := m.ReplyToMessage.MessageID
+	if m.Text == "" {
+		b.hint(ctx, m, "Not routed: only text replies are supported.")
+		b.log.Printf("drop update %d: reply to %d has no text", updateID, id)
+		return
+	}
+	if reason := closedReason(replyDir(b.state), id); reason != "" {
+		b.hint(ctx, m, "Not routed: that question "+closedPhrase(reason)+".")
+		b.log.Printf("drop update %d: reply to %d, which %s", updateID, id, closedPhrase(reason))
+		return
+	}
+	if b.route(id, m.Text, "reply") {
+		b.react(ctx, m)
+	}
+}
+
+// route atomically drops a reply payload where tg await <id> will find it.
+// The payload itself is never logged.
+func (b *broker) route(id int64, payload, kind string) bool {
+	if err := writeReply(replyDir(b.state), id, payload); err != nil {
+		b.log.Printf("route %s to %d failed: %v", kind, id, err)
+		return false
+	}
 	b.log.Printf("routed %s to %d (%d bytes)", kind, id, len(payload))
+	return true
 }
 
 func writeReply(dir string, id int64, payload string) error {
@@ -706,13 +922,28 @@ func cmdStatus(state string, stdout io.Writer) error {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	waiting := 0
+	var waiting, unclaimed, stale int
+	now := time.Now()
 	for _, e := range entries {
-		if !strings.HasPrefix(e.Name(), ".") {
+		name := e.Name()
+		if strings.HasPrefix(name, ".") {
+			continue
+		}
+		if info, err := e.Info(); err == nil && now.Sub(info.ModTime()) > replyMaxAge {
+			stale++
+		}
+		switch {
+		case strings.HasSuffix(name, ".pending"):
 			waiting++
+		case !strings.Contains(name, "."):
+			unclaimed++
 		}
 	}
-	fmt.Fprintf(stdout, "unclaimed replies: %d\n", waiting)
+	fmt.Fprintf(stdout, "questions waiting for a reply: %d\n", waiting)
+	fmt.Fprintf(stdout, "replies not yet claimed: %d\n", unclaimed)
+	if stale > 0 {
+		fmt.Fprintf(stdout, "files older than %s (swept by the broker): %d\n", replyMaxAge, stale)
+	}
 	return nil
 }
 

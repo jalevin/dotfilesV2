@@ -488,7 +488,7 @@ func TestStatusReportsBrokerAndReplies(t *testing.T) {
 
 	var out bytes.Buffer
 	cmdStatus(state, &out)
-	if !strings.Contains(out.String(), "broker: not running") || !strings.Contains(out.String(), "unclaimed replies: 2") {
+	if !strings.Contains(out.String(), "broker: not running") || !strings.Contains(out.String(), "replies not yet claimed: 2") {
 		t.Fatalf("status = %q", out.String())
 	}
 
@@ -501,5 +501,157 @@ func TestStatusReportsBrokerAndReplies(t *testing.T) {
 	cmdStatus(state, &out)
 	if !strings.Contains(out.String(), fmt.Sprintf("broker: running (pid %d)", os.Getpid())) {
 		t.Fatalf("status = %q", out.String())
+	}
+}
+
+func TestNotifyMarksQuestionsPending(t *testing.T) {
+	f := newFakeAPI(t)
+	cfg := testConfig(t, f)
+	f.queue("sendMessage", `{"ok":true,"result":{"message_id":31}}`)
+	if err := cmdNotify(cfg, []string{"--force-reply", "q?"}, nil, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if !fileExists(markerPath(replyDir(cfg.stateDir), 31, "pending")) {
+		t.Fatal("question not marked pending")
+	}
+	f.queue("sendMessage", `{"ok":true,"result":{"message_id":32}}`)
+	cmdNotify(cfg, []string{"plain"}, nil, io.Discard)
+	if fileExists(markerPath(replyDir(cfg.stateDir), 32, "pending")) {
+		t.Fatal("plain notify must not be marked pending")
+	}
+}
+
+func TestAwaitClosesQuestion(t *testing.T) {
+	defer func(d time.Duration) { awaitPoll = d }(awaitPoll)
+	awaitPoll = 10 * time.Millisecond
+	state := t.TempDir()
+	dir := replyDir(state)
+	markPending(dir, 1)
+	markPending(dir, 2)
+	writeReply(dir, 1, "yes")
+
+	cmdAwait(state, []string{"1"}, io.Discard, io.Discard)
+	cmdAwait(state, []string{"2", "--timeout", "1"}, io.Discard, io.Discard)
+
+	for id, want := range map[int64]string{1: "answered", 2: "timed out"} {
+		if fileExists(markerPath(dir, id, "pending")) {
+			t.Errorf("%d still pending", id)
+		}
+		if got := closedReason(dir, id); got != want {
+			t.Errorf("closedReason(%d) = %q, want %q", id, got, want)
+		}
+	}
+}
+
+func TestSweepRemovesOnlyOldFiles(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	for name, age := range map[string]time.Duration{
+		"1": 25 * time.Hour, "1.closed": 30 * time.Hour, ".tmp.x": 48 * time.Hour,
+		"2": time.Hour, "2.pending": time.Minute,
+	} {
+		p := filepath.Join(dir, name)
+		os.WriteFile(p, []byte("x"), 0o600)
+		os.Chtimes(p, now.Add(-age), now.Add(-age))
+	}
+	n, err := sweep(dir, replyMaxAge, now)
+	if err != nil || n != 3 {
+		t.Fatalf("sweep = %d, %v; want 3 removed", n, err)
+	}
+	for _, keep := range []string{"2", "2.pending"} {
+		if !fileExists(filepath.Join(dir, keep)) {
+			t.Errorf("%s should survive", keep)
+		}
+	}
+}
+
+func TestBrokerSweepsOnStart(t *testing.T) {
+	f := newFakeAPI(t)
+	cfg := testConfig(t, f)
+	dir := replyDir(cfg.stateDir)
+	os.MkdirAll(dir, 0o755)
+	old := filepath.Join(dir, "14")
+	os.WriteFile(old, []byte("x"), 0o600)
+	past := time.Now().Add(-48 * time.Hour)
+	os.Chtimes(old, past, past)
+	logs := runBroker(t, cfg, func() bool { return !fileExists(old) })
+	if !strings.Contains(logs, "swept 1 reply files") {
+		t.Fatalf("sweep not logged:\n%s", logs)
+	}
+}
+
+func TestBrokerConfirmsRoutedReplies(t *testing.T) {
+	f := newFakeAPI(t)
+	cfg := testConfig(t, f)
+	f.queue("getUpdates", `{"ok":true,"result":[
+		{"update_id":1,"callback_query":{"id":"cb","from":{"id":42},"data":"yes",
+			"message":{"message_id":7,"chat":{"id":42},"reply_markup":{"inline_keyboard":[[{"text":"Yes","callback_data":"yes"},{"text":"No","callback_data":"no"}]]}}}},
+		{"update_id":2,"message":{"message_id":20,"chat":{"id":42},"from":{"id":42},"text":"ok","reply_to_message":{"message_id":9}}},
+		{"update_id":3,"callback_query":{"id":"cb2","from":{"id":42},"data":"tg:noop","message":{"message_id":7,"chat":{"id":42}}}}
+	]}`)
+	runBroker(t, cfg, func() bool {
+		return len(f.callsTo("answerCallbackQuery")) == 2 && len(f.callsTo("setMessageReaction")) == 1
+	})
+
+	acks := f.callsTo("answerCallbackQuery")
+	if got := acks[0].params.Get("text"); got != "Received: Yes" {
+		t.Errorf("tap toast = %q", got)
+	}
+	if got := acks[1].params.Get("text"); got != "Already received" {
+		t.Errorf("noop toast = %q", got)
+	}
+	edits := f.callsTo("editMessageReplyMarkup")
+	if len(edits) != 1 || edits[0].params.Get("message_id") != "7" ||
+		edits[0].params.Get("reply_markup") != `{"inline_keyboard":[[{"text":"✓ Yes","callback_data":"tg:noop"}]]}` {
+		t.Errorf("editMessageReplyMarkup calls = %v", edits)
+	}
+	r := f.callsTo("setMessageReaction")[0].params
+	if r.Get("message_id") != "20" || !strings.Contains(r.Get("reaction"), ackReaction) {
+		t.Errorf("reaction params = %v", r)
+	}
+	if got, _ := os.ReadFile(filepath.Join(replyDir(cfg.stateDir), "7")); string(got) != "yes" {
+		t.Errorf("noop tap must not overwrite the routed reply, got %q", got)
+	}
+}
+
+func TestBrokerRefusesClosedQuestionsWithHint(t *testing.T) {
+	f := newFakeAPI(t)
+	cfg := testConfig(t, f)
+	dir := replyDir(cfg.stateDir)
+	os.MkdirAll(dir, 0o755)
+	closeQuestion(dir, 9, "timed out")
+	closeQuestion(dir, 7, "answered")
+	f.queue("getUpdates", `{"ok":true,"result":[
+		{"update_id":1,"message":{"message_id":20,"chat":{"id":42},"from":{"id":42},"text":"late","reply_to_message":{"message_id":9}}},
+		{"update_id":2,"callback_query":{"id":"cb","from":{"id":42},"data":"yes","message":{"message_id":7,"chat":{"id":42}}}},
+		{"update_id":3,"message":{"message_id":21,"chat":{"id":42},"from":{"id":42},"text":"hello?"}}
+	]}`)
+	logs := runBroker(t, cfg, func() bool {
+		return len(f.callsTo("sendMessage")) == 2 && len(f.callsTo("answerCallbackQuery")) == 1
+	})
+
+	for _, id := range []string{"7", "9"} {
+		if fileExists(filepath.Join(dir, id)) {
+			t.Errorf("reply to closed question %s was routed", id)
+		}
+	}
+	hints := f.callsTo("sendMessage")
+	if h := hints[0].params; h.Get("reply_to_message_id") != "20" || h.Get("text") != "Not routed: that question already timed out." {
+		t.Errorf("late-reply hint = %v", h)
+	}
+	if h := hints[1].params; h.Get("reply_to_message_id") != "21" || !strings.Contains(h.Get("text"), "swipe-reply") {
+		t.Errorf("plain-message hint = %v", h)
+	}
+	if got := f.callsTo("answerCallbackQuery")[0].params.Get("text"); got != "Not routed: that question was already answered" {
+		t.Errorf("closed tap toast = %q", got)
+	}
+	if e := f.callsTo("editMessageReplyMarkup"); len(e) != 1 || e[0].params.Get("reply_markup") != `{"inline_keyboard":[]}` {
+		t.Errorf("closed question's buttons not removed: %v", e)
+	}
+	if len(f.callsTo("setMessageReaction")) != 0 {
+		t.Error("refused replies must not get a 👍")
+	}
+	if !strings.Contains(logs, "drop update 1: reply to 9, which already timed out") {
+		t.Errorf("log missing drop reason:\n%s", logs)
 	}
 }
