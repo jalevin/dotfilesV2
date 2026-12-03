@@ -148,6 +148,9 @@ type config struct {
 	apiBase  string
 	stateDir string
 	host     string
+	// transport carries Bot API requests; nil means http.DefaultTransport.
+	// Tests substitute an in-process fake so they can run on a fake clock.
+	transport http.RoundTripper
 }
 
 func stateDir() string {
@@ -226,7 +229,7 @@ type client struct {
 func newClient(cfg config) *client {
 	return &client{
 		base: cfg.apiBase + "/bot" + cfg.token,
-		http: &http.Client{Timeout: pollTimeout + 15*time.Second},
+		http: &http.Client{Timeout: pollTimeout + 15*time.Second, Transport: cfg.transport},
 	}
 }
 
@@ -655,8 +658,9 @@ type broker struct {
 	log     *log.Logger
 }
 
-// backoff limits for getUpdates failures; variables so tests can shrink them.
-var (
+// Backoff limits for getUpdates failures. The wait doubles from backoffMin
+// up to backoffMax and resets after a successful poll.
+const (
 	backoffMin = 3 * time.Second
 	backoffMax = 60 * time.Second
 )

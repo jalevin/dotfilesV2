@@ -22,28 +22,28 @@ import (
 
 const testToken = "123456:TEST-not-a-real-token"
 
-// fakeAPI is a stand-in for api.telegram.org. Each method answers from a
-// queue of canned results; an exhausted getUpdates queue answers with no
-// updates after a short pause, like an idle long poll.
+// fakeAPI is an in-process stand-in for api.telegram.org, plugged in as the
+// client's http.RoundTripper. Running in-process, with no sockets, lets the
+// broker tests run inside a synctest bubble on a fake clock.
+//
+// Each method answers from a queue of canned responses. An exhausted
+// getUpdates queue behaves like an idle long poll: it answers with no updates
+// after pollTimeout, or fails when the request is cancelled.
 type fakeAPI struct {
-	t   *testing.T
-	srv *httptest.Server
-
 	mu      sync.Mutex
 	calls   []fakeCall
 	results map[string][]string // method -> queued raw JSON responses
+	err     error               // if set, every request fails with it
 }
 
 type fakeCall struct {
 	method string
 	params url.Values
+	at     time.Time
 }
 
 func newFakeAPI(t *testing.T) *fakeAPI {
-	f := &fakeAPI{t: t, results: map[string][]string{}}
-	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
-	t.Cleanup(f.srv.Close)
-	return f
+	return &fakeAPI{results: map[string][]string{}}
 }
 
 func (f *fakeAPI) queue(method, rawResponse string) {
@@ -52,17 +52,30 @@ func (f *fakeAPI) queue(method, rawResponse string) {
 	f.results[method] = append(f.results[method], rawResponse)
 }
 
+func (f *fakeAPI) RoundTrip(req *http.Request) (*http.Response, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	rec := httptest.NewRecorder()
+	f.serve(rec, req)
+	if err := req.Context().Err(); err != nil {
+		return nil, err
+	}
+	return rec.Result(), nil
+}
+
 func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 	prefix := "/bot" + testToken + "/"
 	if !strings.HasPrefix(r.URL.Path, prefix) {
-		http.Error(w, `{"ok":false,"error_code":401,"description":"Unauthorized"}`, http.StatusUnauthorized)
+		w.WriteHeader(http.StatusUnauthorized)
+		io.WriteString(w, `{"ok":false,"error_code":401,"description":"Unauthorized"}`)
 		return
 	}
 	method := strings.TrimPrefix(r.URL.Path, prefix)
 	r.ParseForm()
 
 	f.mu.Lock()
-	f.calls = append(f.calls, fakeCall{method: method, params: r.PostForm})
+	f.calls = append(f.calls, fakeCall{method: method, params: r.PostForm, at: time.Now()})
 	var resp string
 	if q := f.results[method]; len(q) > 0 {
 		resp, f.results[method] = q[0], q[1:]
@@ -71,7 +84,11 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 
 	if resp == "" {
 		if method == "getUpdates" {
-			time.Sleep(10 * time.Millisecond)
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(pollTimeout):
+			}
 		}
 		resp = `{"ok":true,"result":[]}`
 		if method == "sendMessage" {
@@ -100,11 +117,12 @@ func (f *fakeAPI) callsTo(method string) []fakeCall {
 
 func testConfig(t *testing.T, f *fakeAPI) config {
 	return config{
-		token:    testToken,
-		chatID:   "42",
-		apiBase:  f.srv.URL,
-		stateDir: t.TempDir(),
-		host:     "Test<Mac>",
+		token:     testToken,
+		chatID:    "42",
+		apiBase:   "https://api.telegram.invalid",
+		stateDir:  t.TempDir(),
+		host:      "Test<Mac>",
+		transport: f,
 	}
 }
 
@@ -239,15 +257,16 @@ func TestNotifyReportsTelegramError(t *testing.T) {
 	}
 }
 
-// A network failure from net/http includes the request URL, and the URL
-// carries the bot token. Errors must never leak it into logs or stderr.
+// net/http wraps a transport failure in a *url.Error that includes the
+// request URL, and the URL carries the bot token. Errors must never leak it
+// into logs or stderr.
 func TestClientErrorsNeverContainToken(t *testing.T) {
 	f := newFakeAPI(t)
 	cfg := testConfig(t, f)
-	f.srv.Close()
+	f.err = errors.New("dial tcp: connection refused")
 	err := newClient(cfg).call(context.Background(), "getMe", url.Values{}, nil)
-	if err == nil {
-		t.Fatal("want error from closed server")
+	if err == nil || !strings.Contains(err.Error(), "connection refused") {
+		t.Fatalf("err = %v, want the transport failure", err)
 	}
 	if strings.Contains(err.Error(), testToken) {
 		t.Fatalf("error leaks token: %v", err)
@@ -362,28 +381,33 @@ func TestAllowedUserIDFailsClosed(t *testing.T) {
 	}
 }
 
-// runBroker runs the broker against f until cond holds, then stops it and
-// returns its log.
-func runBroker(t *testing.T, cfg config, cond func() bool) string {
+// runBroker starts the broker and waits until it is idle (every goroutine
+// blocked, typically in a long poll), then runs during, stops the broker, and
+// returns its log. It must run inside synctest.Test, so during can advance the
+// fake clock with time.Sleep followed by synctest.Wait.
+func runBroker(t *testing.T, cfg config, during func()) string {
 	t.Helper()
 	var logs syncBuffer
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- cmdBrokerd(ctx, cfg, log.New(&logs, "", 0)) }()
-	deadline := time.Now().Add(5 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			cancel()
-			<-done
-			t.Fatalf("condition not met; broker log:\n%s", logs.String())
-		}
-		time.Sleep(5 * time.Millisecond)
+	synctest.Wait()
+	if during != nil {
+		during()
 	}
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatalf("broker: %v", err)
 	}
 	return logs.String()
+}
+
+// brokerTest runs body in a synctest bubble with a fresh fake API and config.
+func brokerTest(t *testing.T, body func(t *testing.T, f *fakeAPI, cfg config)) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFakeAPI(t)
+		body(t, f, testConfig(t, f))
+	})
 }
 
 type syncBuffer struct {
@@ -409,77 +433,98 @@ func fileExists(path string) bool {
 }
 
 func TestBrokerRoutesRepliesAndDropsTheRest(t *testing.T) {
-	f := newFakeAPI(t)
-	cfg := testConfig(t, f)
-	f.queue("getUpdates", `{"ok":true,"result":[
-		{"update_id":100,"callback_query":{"id":"cb1","from":{"id":42},"message":{"message_id":7},"data":"yes"}},
-		{"update_id":101,"callback_query":{"id":"cb2","from":{"id":666},"message":{"message_id":8},"data":"evil"}},
-		{"update_id":102,"message":{"message_id":20,"from":{"id":42},"text":"us-east","reply_to_message":{"message_id":9}}},
-		{"update_id":103,"message":{"message_id":21,"from":{"id":42},"text":"hello?"}},
-		{"update_id":104,"message":{"message_id":22,"from":{"id":666},"text":"x","reply_to_message":{"message_id":10}}}
-	]}`)
-	dir := replyDir(cfg.stateDir)
-	logs := runBroker(t, cfg, func() bool {
-		b, _ := os.ReadFile(filepath.Join(cfg.stateDir, "offset"))
-		return string(b) == "105"
-	})
+	brokerTest(t, func(t *testing.T, f *fakeAPI, cfg config) {
+		f.queue("getUpdates", `{"ok":true,"result":[
+			{"update_id":100,"callback_query":{"id":"cb1","from":{"id":42},"message":{"message_id":7},"data":"yes"}},
+			{"update_id":101,"callback_query":{"id":"cb2","from":{"id":666},"message":{"message_id":8},"data":"evil"}},
+			{"update_id":102,"message":{"message_id":20,"from":{"id":42},"text":"us-east","reply_to_message":{"message_id":9}}},
+			{"update_id":103,"message":{"message_id":21,"from":{"id":42},"text":"hello?"}},
+			{"update_id":104,"message":{"message_id":22,"from":{"id":666},"text":"x","reply_to_message":{"message_id":10}}}
+		]}`)
+		logs := runBroker(t, cfg, nil)
 
-	for id, want := range map[string]string{"7": "yes", "9": "us-east"} {
-		got, err := os.ReadFile(filepath.Join(dir, id))
-		if err != nil || string(got) != want {
-			t.Errorf("reply %s = %q, %v; want %q", id, got, err, want)
+		dir := replyDir(cfg.stateDir)
+		for id, want := range map[string]string{"7": "yes", "9": "us-east"} {
+			got, err := os.ReadFile(filepath.Join(dir, id))
+			if err != nil || string(got) != want {
+				t.Errorf("reply %s = %q, %v; want %q", id, got, err, want)
+			}
 		}
-	}
-	for _, id := range []string{"8", "10", "20", "21"} {
-		if fileExists(filepath.Join(dir, id)) {
-			t.Errorf("reply %s should not have been routed", id)
+		for _, id := range []string{"8", "10", "20", "21"} {
+			if fileExists(filepath.Join(dir, id)) {
+				t.Errorf("reply %s should not have been routed", id)
+			}
 		}
-	}
-	if acks := f.callsTo("answerCallbackQuery"); len(acks) != 1 || acks[0].params.Get("callback_query_id") != "cb1" {
-		t.Errorf("answerCallbackQuery calls = %v, want one for cb1", acks)
-	}
-	for _, want := range []string{
-		"routed button tap to 7 (3 bytes)",
-		"routed reply to 9 (7 bytes)",
-		"drop update 101: button tap from unknown user 666",
-		"drop update 103: plain message, not a reply",
-		"drop update 104: message from unknown user 666",
-	} {
-		if !strings.Contains(logs, want) {
-			t.Errorf("log missing %q; got:\n%s", want, logs)
+		if got, _ := os.ReadFile(filepath.Join(cfg.stateDir, "offset")); string(got) != "105" {
+			t.Errorf("offset = %q, want 105 (every update acknowledged)", got)
 		}
-	}
-	if strings.Contains(logs, "us-east") {
-		t.Error("log must not contain reply text")
-	}
+		if acks := f.callsTo("answerCallbackQuery"); len(acks) != 1 || acks[0].params.Get("callback_query_id") != "cb1" {
+			t.Errorf("answerCallbackQuery calls = %v, want one for cb1", acks)
+		}
+		for _, want := range []string{
+			"routed button tap to 7 (3 bytes)",
+			"routed reply to 9 (7 bytes)",
+			"drop update 101: button tap from unknown user 666",
+			"drop update 103: plain message, not a reply",
+			"drop update 104: message from unknown user 666",
+		} {
+			if !strings.Contains(logs, want) {
+				t.Errorf("log missing %q; got:\n%s", want, logs)
+			}
+		}
+		if strings.Contains(logs, "us-east") {
+			t.Error("log must not contain reply text")
+		}
+	})
 }
 
 func TestBrokerResumesFromSavedOffset(t *testing.T) {
-	f := newFakeAPI(t)
-	cfg := testConfig(t, f)
-	os.MkdirAll(cfg.stateDir, 0o755)
-	os.WriteFile(filepath.Join(cfg.stateDir, "offset"), []byte("991524063\n"), 0o644)
-	runBroker(t, cfg, func() bool { return len(f.callsTo("getUpdates")) > 0 })
-	if got := f.callsTo("getUpdates")[0].params.Get("offset"); got != "991524063" {
-		t.Fatalf("first poll offset = %q, want the saved one", got)
-	}
+	brokerTest(t, func(t *testing.T, f *fakeAPI, cfg config) {
+		os.MkdirAll(cfg.stateDir, 0o755)
+		os.WriteFile(filepath.Join(cfg.stateDir, "offset"), []byte("991524063\n"), 0o644)
+		runBroker(t, cfg, nil)
+		if got := f.callsTo("getUpdates")[0].params.Get("offset"); got != "991524063" {
+			t.Fatalf("first poll offset = %q, want the saved one", got)
+		}
+	})
 }
 
-func TestBrokerLogsAndRetriesPollErrors(t *testing.T) {
-	defer func(a, b time.Duration) { backoffMin, backoffMax = a, b }(backoffMin, backoffMax)
-	backoffMin, backoffMax = time.Millisecond, 4*time.Millisecond
+func TestBrokerBacksOffOnPollErrors(t *testing.T) {
+	brokerTest(t, func(t *testing.T, f *fakeAPI, cfg config) {
+		conflict := `{"ok":false,"error_code":409,"description":"Conflict: terminated by other getUpdates request"}`
+		for range 7 {
+			f.queue("getUpdates", conflict)
+		}
+		f.queue("getUpdates", `{"ok":true,"result":[{"update_id":5,"callback_query":{"id":"c","from":{"id":42},"message":{"message_id":3},"data":"ok"}}]}`)
+		f.queue("getUpdates", conflict)
 
-	f := newFakeAPI(t)
-	cfg := testConfig(t, f)
-	f.queue("getUpdates", `{"ok":false,"error_code":409,"description":"Conflict: terminated by other getUpdates request"}`)
-	f.queue("getUpdates", `{"ok":true,"result":[{"update_id":5,"callback_query":{"id":"c","from":{"id":42},"message":{"message_id":3},"data":"ok"}}]}`)
-	logs := runBroker(t, cfg, func() bool { return fileExists(filepath.Join(replyDir(cfg.stateDir), "3")) })
-	if !strings.Contains(logs, "Conflict") || !strings.Contains(logs, "another process is polling this bot") {
-		t.Fatalf("409 not explained in log:\n%s", logs)
-	}
-	if strings.Contains(logs, testToken) {
-		t.Fatal("log leaks token")
-	}
+		logs := runBroker(t, cfg, func() {
+			time.Sleep(10 * time.Minute)
+			synctest.Wait()
+		})
+
+		// Doubling from 3s, capped at 60s; a good poll is followed at once by
+		// the next one, and the next failure starts again from 3s.
+		want := []time.Duration{3, 6, 12, 24, 48, 60, 60, 0, 3}
+		polls := f.callsTo("getUpdates")
+		if len(polls) < len(want)+1 {
+			t.Fatalf("only %d polls", len(polls))
+		}
+		for i, w := range want {
+			if gap := polls[i+1].at.Sub(polls[i].at); gap != w*time.Second {
+				t.Errorf("wait before poll %d = %s, want %s", i+2, gap, w*time.Second)
+			}
+		}
+		if !fileExists(filepath.Join(replyDir(cfg.stateDir), "3")) {
+			t.Error("update after the errors was not routed")
+		}
+		if !strings.Contains(logs, "another process is polling this bot") || !strings.Contains(logs, "retrying in 1m0s") {
+			t.Errorf("409 backoff not explained in log:\n%s", logs)
+		}
+		if strings.Contains(logs, testToken) {
+			t.Error("log leaks token")
+		}
+	})
 }
 
 func TestBrokerRefusesSecondInstance(t *testing.T) {
@@ -551,28 +596,24 @@ func TestNotifyMarksQuestionsPending(t *testing.T) {
 
 func TestAwaitClosesQuestion(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		testAwaitClosesQuestion(t)
+		state := t.TempDir()
+		dir := replyDir(state)
+		markPending(dir, 1)
+		markPending(dir, 2)
+		writeReply(dir, 1, "yes")
+
+		cmdAwait(context.Background(), state, []string{"1"}, io.Discard, io.Discard)
+		cmdAwait(context.Background(), state, []string{"2", "--timeout", "1"}, io.Discard, io.Discard)
+
+		for id, want := range map[int64]string{1: "answered", 2: "timed out"} {
+			if fileExists(markerPath(dir, id, "pending")) {
+				t.Errorf("%d still pending", id)
+			}
+			if got := closedReason(dir, id); got != want {
+				t.Errorf("closedReason(%d) = %q, want %q", id, got, want)
+			}
+		}
 	})
-}
-
-func testAwaitClosesQuestion(t *testing.T) {
-	state := t.TempDir()
-	dir := replyDir(state)
-	markPending(dir, 1)
-	markPending(dir, 2)
-	writeReply(dir, 1, "yes")
-
-	cmdAwait(context.Background(), state, []string{"1"}, io.Discard, io.Discard)
-	cmdAwait(context.Background(), state, []string{"2", "--timeout", "1"}, io.Discard, io.Discard)
-
-	for id, want := range map[int64]string{1: "answered", 2: "timed out"} {
-		if fileExists(markerPath(dir, id, "pending")) {
-			t.Errorf("%d still pending", id)
-		}
-		if got := closedReason(dir, id); got != want {
-			t.Errorf("closedReason(%d) = %q, want %q", id, got, want)
-		}
-	}
 }
 
 func TestSweepRemovesOnlyOldFiles(t *testing.T) {
@@ -598,122 +639,136 @@ func TestSweepRemovesOnlyOldFiles(t *testing.T) {
 	}
 }
 
-func TestBrokerSweepsOnStart(t *testing.T) {
-	f := newFakeAPI(t)
-	cfg := testConfig(t, f)
-	dir := replyDir(cfg.stateDir)
-	os.MkdirAll(dir, 0o755)
-	old := filepath.Join(dir, "14")
-	os.WriteFile(old, []byte("x"), 0o600)
-	past := time.Now().Add(-48 * time.Hour)
-	os.Chtimes(old, past, past)
-	logs := runBroker(t, cfg, func() bool { return !fileExists(old) })
-	if !strings.Contains(logs, "swept 1 reply files") {
-		t.Fatalf("sweep not logged:\n%s", logs)
-	}
+func TestBrokerSweepsOnStartAndHourly(t *testing.T) {
+	brokerTest(t, func(t *testing.T, f *fakeAPI, cfg config) {
+		dir := replyDir(cfg.stateDir)
+		os.MkdirAll(dir, 0o755)
+		writeAged := func(name string, age time.Duration) string {
+			p := filepath.Join(dir, name)
+			os.WriteFile(p, []byte("x"), 0o600)
+			at := time.Now().Add(-age)
+			os.Chtimes(p, at, at)
+			return p
+		}
+		atStart := writeAged("14", 48*time.Hour)
+
+		var later string
+		logs := runBroker(t, cfg, func() {
+			if fileExists(atStart) {
+				t.Error("old reply not swept at startup")
+			}
+			later = writeAged("15", 25*time.Hour)
+			time.Sleep(30 * time.Minute)
+			synctest.Wait()
+			if !fileExists(later) {
+				t.Error("swept before the hourly interval")
+			}
+			time.Sleep(31 * time.Minute)
+			synctest.Wait()
+		})
+		if fileExists(later) {
+			t.Error("old reply not swept after an hour")
+		}
+		if strings.Count(logs, "swept 1 reply files") != 2 {
+			t.Errorf("want two sweeps logged:\n%s", logs)
+		}
+	})
 }
 
 func TestBrokerConfirmsRoutedReplies(t *testing.T) {
-	f := newFakeAPI(t)
-	cfg := testConfig(t, f)
-	f.queue("getUpdates", `{"ok":true,"result":[
-		{"update_id":1,"callback_query":{"id":"cb","from":{"id":42},"data":"yes",
-			"message":{"message_id":7,"chat":{"id":42},"reply_markup":{"inline_keyboard":[[{"text":"Yes","callback_data":"yes"},{"text":"No","callback_data":"no"}]]}}}},
-		{"update_id":2,"message":{"message_id":20,"chat":{"id":42},"from":{"id":42},"text":"ok","reply_to_message":{"message_id":9}}},
-		{"update_id":3,"callback_query":{"id":"cb2","from":{"id":42},"data":"tg:noop","message":{"message_id":7,"chat":{"id":42}}}}
-	]}`)
-	runBroker(t, cfg, func() bool {
-		return len(f.callsTo("answerCallbackQuery")) == 2 && len(f.callsTo("setMessageReaction")) == 1
-	})
+	brokerTest(t, func(t *testing.T, f *fakeAPI, cfg config) {
+		f.queue("getUpdates", `{"ok":true,"result":[
+			{"update_id":1,"callback_query":{"id":"cb","from":{"id":42},"data":"yes",
+				"message":{"message_id":7,"chat":{"id":42},"reply_markup":{"inline_keyboard":[[{"text":"Yes","callback_data":"yes"},{"text":"No","callback_data":"no"}]]}}}},
+			{"update_id":2,"message":{"message_id":20,"chat":{"id":42},"from":{"id":42},"text":"ok","reply_to_message":{"message_id":9}}},
+			{"update_id":3,"callback_query":{"id":"cb2","from":{"id":42},"data":"tg:noop","message":{"message_id":7,"chat":{"id":42}}}}
+		]}`)
+		runBroker(t, cfg, nil)
 
-	acks := f.callsTo("answerCallbackQuery")
-	if got := acks[0].params.Get("text"); got != "Received: Yes" {
-		t.Errorf("tap toast = %q", got)
-	}
-	if got := acks[1].params.Get("text"); got != "Already received" {
-		t.Errorf("noop toast = %q", got)
-	}
-	edits := f.callsTo("editMessageReplyMarkup")
-	if len(edits) != 1 || edits[0].params.Get("message_id") != "7" ||
-		edits[0].params.Get("reply_markup") != `{"inline_keyboard":[[{"text":"✓ Yes","callback_data":"tg:noop"}]]}` {
-		t.Errorf("editMessageReplyMarkup calls = %v", edits)
-	}
-	r := f.callsTo("setMessageReaction")[0].params
-	if r.Get("message_id") != "20" || !strings.Contains(r.Get("reaction"), ackReaction) {
-		t.Errorf("reaction params = %v", r)
-	}
-	if got, _ := os.ReadFile(filepath.Join(replyDir(cfg.stateDir), "7")); string(got) != "yes" {
-		t.Errorf("noop tap must not overwrite the routed reply, got %q", got)
-	}
+		acks := f.callsTo("answerCallbackQuery")
+		if len(acks) != 2 || acks[0].params.Get("text") != "Received: Yes" || acks[1].params.Get("text") != "Already received" {
+			t.Errorf("toasts = %v", acks)
+		}
+		edits := f.callsTo("editMessageReplyMarkup")
+		if len(edits) != 1 || edits[0].params.Get("message_id") != "7" ||
+			edits[0].params.Get("reply_markup") != `{"inline_keyboard":[[{"text":"✓ Yes","callback_data":"tg:noop"}]]}` {
+			t.Errorf("editMessageReplyMarkup calls = %v", edits)
+		}
+		reactions := f.callsTo("setMessageReaction")
+		if len(reactions) != 1 || reactions[0].params.Get("message_id") != "20" || !strings.Contains(reactions[0].params.Get("reaction"), ackReaction) {
+			t.Errorf("reactions = %v", reactions)
+		}
+		if got, _ := os.ReadFile(filepath.Join(replyDir(cfg.stateDir), "7")); string(got) != "yes" {
+			t.Errorf("noop tap must not overwrite the routed reply, got %q", got)
+		}
+	})
 }
 
 func TestBrokerRefusesClosedQuestionsWithHint(t *testing.T) {
-	f := newFakeAPI(t)
-	cfg := testConfig(t, f)
-	dir := replyDir(cfg.stateDir)
-	os.MkdirAll(dir, 0o755)
-	closeQuestion(dir, 9, "timed out")
-	closeQuestion(dir, 7, "answered")
-	f.queue("getUpdates", `{"ok":true,"result":[
-		{"update_id":1,"message":{"message_id":20,"chat":{"id":42},"from":{"id":42},"text":"late","reply_to_message":{"message_id":9}}},
-		{"update_id":2,"callback_query":{"id":"cb","from":{"id":42},"data":"yes","message":{"message_id":7,"chat":{"id":42}}}},
-		{"update_id":3,"message":{"message_id":21,"chat":{"id":42},"from":{"id":42},"text":"hello?"}}
-	]}`)
-	logs := runBroker(t, cfg, func() bool {
-		return len(f.callsTo("sendMessage")) == 2 && len(f.callsTo("answerCallbackQuery")) == 1
-	})
+	brokerTest(t, func(t *testing.T, f *fakeAPI, cfg config) {
+		dir := replyDir(cfg.stateDir)
+		os.MkdirAll(dir, 0o755)
+		closeQuestion(dir, 9, "timed out")
+		closeQuestion(dir, 7, "answered")
+		f.queue("getUpdates", `{"ok":true,"result":[
+			{"update_id":1,"message":{"message_id":20,"chat":{"id":42},"from":{"id":42},"text":"late","reply_to_message":{"message_id":9}}},
+			{"update_id":2,"callback_query":{"id":"cb","from":{"id":42},"data":"yes","message":{"message_id":7,"chat":{"id":42}}}},
+			{"update_id":3,"message":{"message_id":21,"chat":{"id":42},"from":{"id":42},"text":"hello?"}}
+		]}`)
+		logs := runBroker(t, cfg, nil)
 
-	for _, id := range []string{"7", "9"} {
-		if fileExists(filepath.Join(dir, id)) {
-			t.Errorf("reply to closed question %s was routed", id)
+		for _, id := range []string{"7", "9"} {
+			if fileExists(filepath.Join(dir, id)) {
+				t.Errorf("reply to closed question %s was routed", id)
+			}
 		}
-	}
-	hints := f.callsTo("sendMessage")
-	if h := hints[0].params; h.Get("reply_to_message_id") != "20" || h.Get("text") != "Not routed: that question already timed out." {
-		t.Errorf("late-reply hint = %v", h)
-	}
-	if h := hints[1].params; h.Get("reply_to_message_id") != "21" || !strings.Contains(h.Get("text"), "swipe-reply") {
-		t.Errorf("plain-message hint = %v", h)
-	}
-	if got := f.callsTo("answerCallbackQuery")[0].params.Get("text"); got != "Not routed: that question was already answered" {
-		t.Errorf("closed tap toast = %q", got)
-	}
-	if e := f.callsTo("editMessageReplyMarkup"); len(e) != 1 || e[0].params.Get("reply_markup") != `{"inline_keyboard":[]}` {
-		t.Errorf("closed question's buttons not removed: %v", e)
-	}
-	if len(f.callsTo("setMessageReaction")) != 0 {
-		t.Error("refused replies must not get a 👍")
-	}
-	if !strings.Contains(logs, "drop update 1: reply to 9, which already timed out") {
-		t.Errorf("log missing drop reason:\n%s", logs)
-	}
+		hints := f.callsTo("sendMessage")
+		if len(hints) != 2 {
+			t.Fatalf("hints = %v, want 2", hints)
+		}
+		if h := hints[0].params; h.Get("reply_to_message_id") != "20" || h.Get("text") != "Not routed: that question already timed out." {
+			t.Errorf("late-reply hint = %v", h)
+		}
+		if h := hints[1].params; h.Get("reply_to_message_id") != "21" || !strings.Contains(h.Get("text"), "swipe-reply") {
+			t.Errorf("plain-message hint = %v", h)
+		}
+		if a := f.callsTo("answerCallbackQuery"); len(a) != 1 || a[0].params.Get("text") != "Not routed: that question was already answered" {
+			t.Errorf("closed tap toast = %v", a)
+		}
+		if e := f.callsTo("editMessageReplyMarkup"); len(e) != 1 || e[0].params.Get("reply_markup") != `{"inline_keyboard":[]}` {
+			t.Errorf("closed question's buttons not removed: %v", e)
+		}
+		if len(f.callsTo("setMessageReaction")) != 0 {
+			t.Error("refused replies must not get a 👍")
+		}
+		if !strings.Contains(logs, "drop update 1: reply to 9, which already timed out") {
+			t.Errorf("log missing drop reason:\n%s", logs)
+		}
+	})
 }
 
 func TestBrokerHandlesIncompleteUpdates(t *testing.T) {
-	f := newFakeAPI(t)
-	cfg := testConfig(t, f)
-	f.queue("getUpdates", `{"ok":true,"result":[
-		{"update_id":1,"message":{"message_id":20,"chat":{"id":42},"from":{"id":42},"reply_to_message":{"message_id":9}}},
-		{"update_id":2,"callback_query":{"id":"cb","from":{"id":42},"data":"yes"}},
-		{"update_id":3,"message":{"message_id":21,"chat":{"id":42},"text":"no sender","reply_to_message":{"message_id":10}}}
-	]}`)
-	logs := runBroker(t, cfg, func() bool {
-		b, _ := os.ReadFile(filepath.Join(cfg.stateDir, "offset"))
-		return string(b) == "4"
-	})
+	brokerTest(t, func(t *testing.T, f *fakeAPI, cfg config) {
+		f.queue("getUpdates", `{"ok":true,"result":[
+			{"update_id":1,"message":{"message_id":20,"chat":{"id":42},"from":{"id":42},"reply_to_message":{"message_id":9}}},
+			{"update_id":2,"callback_query":{"id":"cb","from":{"id":42},"data":"yes"}},
+			{"update_id":3,"message":{"message_id":21,"chat":{"id":42},"text":"no sender","reply_to_message":{"message_id":10}}}
+		]}`)
+		logs := runBroker(t, cfg, nil)
 
-	if h := f.callsTo("sendMessage"); len(h) != 1 || h[0].params.Get("text") != "Not routed: only text replies are supported." {
-		t.Errorf("text-less reply hint = %v", h)
-	}
-	if a := f.callsTo("answerCallbackQuery"); len(a) != 1 || a[0].params.Get("text") != "Not routed: the question is too old" {
-		t.Errorf("tap without message toast = %v", a)
-	}
-	for _, id := range []string{"9", "10"} {
-		if fileExists(filepath.Join(replyDir(cfg.stateDir), id)) {
-			t.Errorf("reply %s should not have been routed", id)
+		if h := f.callsTo("sendMessage"); len(h) != 1 || h[0].params.Get("text") != "Not routed: only text replies are supported." {
+			t.Errorf("text-less reply hint = %v", h)
 		}
-	}
-	if !strings.Contains(logs, "drop update 3: message from unknown user 0") {
-		t.Errorf("message without sender not dropped:\n%s", logs)
-	}
+		if a := f.callsTo("answerCallbackQuery"); len(a) != 1 || a[0].params.Get("text") != "Not routed: the question is too old" {
+			t.Errorf("tap without message toast = %v", a)
+		}
+		for _, id := range []string{"9", "10"} {
+			if fileExists(filepath.Join(replyDir(cfg.stateDir), id)) {
+				t.Errorf("reply %s should not have been routed", id)
+			}
+		}
+		if !strings.Contains(logs, "drop update 3: message from unknown user 0") {
+			t.Errorf("message without sender not dropped:\n%s", logs)
+		}
+	})
 }
