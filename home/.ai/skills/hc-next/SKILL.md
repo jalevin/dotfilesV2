@@ -13,7 +13,7 @@ Find and start the next task, prioritizing current work context.
 2. **Find related work** (in order of priority):
    - In-progress issues: `hive hc list --status in_progress`
    - Ready tasks with no blockers: `hive hc next <epic-id> --assign`
-3. **Load the task**: `hive hc show <issue-id>` for full context
+3. **Load the task**: `hive hc get <issue-id>` for full context
 4. **Start working**: Mark as in-progress if needed, then begin implementation
 
 ## Output

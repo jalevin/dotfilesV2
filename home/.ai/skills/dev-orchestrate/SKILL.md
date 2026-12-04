@@ -66,7 +66,7 @@ link. If `.hive` is missing, run `hive ctx init` so this session reads the same
 directory; never `mkdir` it.
 
 ```bash
-hive hc create <<'JSON'
+hive hc create --input - <<'JSON'
 {
   "title": "<goal> (<YYYY-MM-DD>)",
   "type": "epic",
@@ -132,7 +132,7 @@ Fill this in per task. It must stand alone: the worker has not seen this chat.
 
 ```
 You are a worker in an orchestrated batch. Coordinator topic: orchestrate.<epic-id>.
-Your task: <task-id>. Read it with `hive hc show <task-id>`; its description is
+Your task: <task-id>. Read it with `hive hc get <task-id>`; its description is
 your contract.
 
 1. Claim it: `hive hc update <task-id> --status in_progress --assign`.
@@ -163,8 +163,8 @@ Loop until every task is `done` or `cancelled`:
 2. **Catch up** on everything since the last event you handled:
    `hive msg sub --topic orchestrate.<epic-id>`, keeping messages whose `created_at`
    is newer than the last one you processed.
-3. **Reconcile** from Honeycomb: `hive hc list <epic-id> --json`, and
-   `hive hc show <task-id>` for tasks with new events. Act on hc, not the message.
+3. **Reconcile** from Honeycomb: `hive hc list <epic-id> --status all`, and
+   `hive hc get <task-id>` for tasks with new events. Act on hc, not the message.
 4. **Handle each event:**
    - `question` — answer from the contract, the repository, or the user's earlier
      instructions, with `hive msg pub -t agent.<worker-session-id>.inbox -m '<answer>'`. If

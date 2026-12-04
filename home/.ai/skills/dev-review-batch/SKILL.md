@@ -36,7 +36,7 @@ across several repositories, run one batch per repository.
 
 ## Step 1 — Resolve the queue
 
-Resume before creating anything. If `hive hc list --json` shows an open epic titled
+Resume before creating anything. If `hive hc list` (open items only) shows an open epic titled
 `Review batch: ...` for this scope, continue it from Step 4. In parallel mode,
 `hive session list --tags <epic-id> --json` shows which workers are still running;
 an `in_progress` task whose worker is gone and has no `drafted` comment goes back to
@@ -62,7 +62,7 @@ scope with the user before reviewing.
 Create one epic with a task per PR:
 
 ```bash
-hive hc create <<'JSON'
+hive hc create --input - <<'JSON'
 {
   "title": "Review batch: <scope> (<YYYY-MM-DD>)",
   "type": "epic",
@@ -83,7 +83,7 @@ Status meanings for each PR task:
 | `done` | review posted, or the user chose not to post |
 | `cancelled` | skipped: closed, merged, or out of scope |
 
-Record each step with `hive hc comment <task-id> "<note>"`: the reviewed head SHA, the
+Record each step with `hive hc comment create <task-id> "<note>"`: the reviewed head SHA, the
 verdict, the review file path, and after posting, the review URL. The reviewed SHA is
 what makes Step 7 possible.
 

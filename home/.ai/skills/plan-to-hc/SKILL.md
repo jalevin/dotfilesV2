@@ -23,7 +23,7 @@ When this command is invoked:
 
    Build a JSON object and pipe it to `hive hc create`:
    ```bash
-   cat <<'JSONEOF' | hive hc create
+   cat <<'JSONEOF' | hive hc create --input -
    {
      "title": "Epic title here",
      "type": "epic",

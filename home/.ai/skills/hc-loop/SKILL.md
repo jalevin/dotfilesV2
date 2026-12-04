@@ -84,7 +84,7 @@ hc-loop-autostash`), note it in the decision journal, and continue. Do NOT ask.
 If on `main`, create a feature branch automatically — do NOT stop and ask:
 
 1. Determine the branch name from context:
-   - If an epic or task ID was given: run `hive hc show <id>` and extract the
+   - If an epic or task ID was given: run `hive hc get <id>` and extract the
      title. Lowercase it, strip punctuation, replace spaces with hyphens, take
      the first 4–5 meaningful words. Prefix with `feat/`. Example: "Add timers
      table migration" → `feat/add-timers-table-migration`.
@@ -99,8 +99,8 @@ question).
 ## Step 1: Select Tasks
 
 **If an epic ID was given** (e.g., `hc-ngmspm9i` — a parent with children):
-- Run `hive hc list --parent <id> --status open` to get all open child tasks
-- Skip any tasks marked `[blocked]`
+- Run `hive hc list <id> --status open` to get all open child tasks
+- Skip tasks with unfinished blockers; `hive hc next <id>` returns the next unblocked leaf task
 
 **If a task ID or comma-separated list was given** (e.g., `hc-42` or
 `hc-42,hc-43`):
@@ -121,7 +121,7 @@ question).
 
 For each selected task, gather:
 
-1. **Task details**: `hive hc show <id>` — full description, acceptance
+1. **Task details**: `hive hc get <id>` — full description, acceptance
    criteria, labels
 2. **Recent git history**: `git log --oneline -15`
 3. **Relevant files**: Based on the task description, identify and read the
@@ -150,7 +150,7 @@ Fill in the gathered context and send it as the worker's task:
 You are implementing hive hc task `<ID>`: `<TITLE>`
 
 **Task Description**
-`<full hive hc show output>`
+`<full hive hc get output>`
 
 **Codebase Context**
 `<relevant file contents with line numbers>`
@@ -221,7 +221,7 @@ revisions.
 ```bash
 git checkout -- .                        # discard changes
 git stash drop 2>/dev/null || true       # clean any worker stashes
-hive hc update <id> --status blocked     # or --status open with a note
+hive hc update <id> --status open        # no blocked status; say why with: hive hc comment create <id> "<reason>"
 ```
 
 Record the reason in the decision journal and **continue to the next task**.
