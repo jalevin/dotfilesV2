@@ -20,6 +20,7 @@ type FooterDetails = {
   effort: string;
   usage?: ContextUsage;
   estimatedCost?: number;
+  sessionId?: string;
 };
 
 export function estimatedSessionCost(entries: readonly SessionEntry[]): number {
@@ -60,7 +61,9 @@ export function renderFooter(width: number, data: FooterDetails, theme: FooterTh
     contextColor ? theme.fg(contextColor, context) : accent(theme, "syntaxNumber", context),
   ].join(joiner);
   const cost = accent(theme, "syntaxKeyword", `~$${data.estimatedCost === undefined ? "?" : data.estimatedCost.toFixed(3)}`);
-  const trailing = details + joiner + cost;
+  // First eight characters identify the session for `pi --session <id>`.
+  const session = data.sessionId ? joiner + theme.fg("muted", plain(data.sessionId.slice(0, 8))) : "";
+  const trailing = details + joiner + cost + session;
   let directory = plain(directoryLabel(data.cwd, data.home));
   const fixedWidth = visibleWidth(joiner + trailing);
   if (fixedWidth + visibleWidth(directory) > available) directory = plain(basename(data.cwd) || data.cwd);
@@ -95,7 +98,7 @@ export default function statusline(pi: ExtensionAPI) {
             cwd: ctx.sessionManager.getCwd(), home: homedir(), branch: footerData.getGitBranch(),
             model: ctx.model?.id ?? "no model", effort: pi.getThinkingLevel(),
             usage: ctx.getContextUsage(),
-            estimatedCost,
+            estimatedCost, sessionId: ctx.sessionManager.getSessionId(),
           }, ctx.ui.theme);
           const statuses = [...footerData.getExtensionStatuses()].sort(([a], [b]) => a.localeCompare(b))
             .map(([, text]) => truncateToWidth(ctx.ui.theme.fg("dim", plain(text)), Math.max(0, width)));
