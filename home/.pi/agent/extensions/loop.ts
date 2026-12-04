@@ -1,4 +1,6 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { StringEnum } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 
 // /loop re-sends a prompt to this session on a fixed interval, like Claude Code's
 // CronCreate. Loops live only as long as the session: they are cleared on
@@ -82,24 +84,15 @@ export default function (pi: ExtensionAPI) {
     }
   }
 
-  function start(args: string, ctx: ExtensionContext) {
-    const match = /^(\S+)\s+(?:--times\s+(\d+)\s+)?([\s\S]+)$/.exec(args);
-    const everyMs = match && parseEvery(match[1]);
-    if (!match || !everyMs) {
-      ctx.ui.notify(HELP, "warning");
-      return;
-    }
-    if (everyMs < MIN_INTERVAL_MS) {
-      ctx.ui.notify("The interval must be at least 30s.", "warning");
-      return;
-    }
-    const prompt = match[3].trim();
+  // Returns the new job, or the reason it was refused.
+  function create(everyMs: number, prompt: string, times: number | undefined, ctx: ExtensionContext): Job | string {
+    if (everyMs < MIN_INTERVAL_MS) return "The interval must be at least 30s.";
     const id = nextId++;
     const job: Job = {
       id,
       prompt,
       everyMs,
-      timesLeft: match[2] ? Number(match[2]) : undefined,
+      timesLeft: times,
       expiresAt: Date.now() + MAX_AGE_MS,
       timer: setInterval(() => fire(jobs.get(id)!), everyMs),
       due: false,
@@ -109,8 +102,27 @@ export default function (pi: ExtensionAPI) {
     jobs.set(id, job);
     context = ctx;
     render();
-    ctx.ui.notify(`Loop ${id}: every ${format(everyMs)}${job.timesLeft ? `, ${job.timesLeft} runs` : ""}. Stop with /loop stop ${id}.`, "info");
     fire(job);
+    return job;
+  }
+
+  function describe(job: Job) {
+    return `${job.id}: every ${format(job.everyMs)}, ${job.runs} runs · ${job.prompt.slice(0, 80)}`;
+  }
+
+  function start(args: string, ctx: ExtensionContext) {
+    const match = /^(\S+)\s+(?:--times\s+(\d+)\s+)?([\s\S]+)$/.exec(args);
+    const everyMs = match && parseEvery(match[1]);
+    if (!match || !everyMs) {
+      ctx.ui.notify(HELP, "warning");
+      return;
+    }
+    const times = match[2] ? Number(match[2]) : undefined;
+    const job = create(everyMs, match[3].trim(), times, ctx);
+    ctx.ui.notify(
+      typeof job === "string" ? job : `Loop ${job.id}: every ${format(everyMs)}${times ? `, ${times} runs` : ""}. Stop with /loop stop ${job.id}.`,
+      typeof job === "string" ? "warning" : "info",
+    );
   }
 
   pi.registerCommand("loop", {
@@ -125,7 +137,7 @@ export default function (pi: ExtensionAPI) {
       } else if (input === "list" || input === "status") {
         ctx.ui.notify(
           jobs.size
-            ? [...jobs.values()].map(j => `${j.id}: every ${format(j.everyMs)}, ${j.runs} runs · ${j.prompt.slice(0, 80)}`).join("\n")
+            ? [...jobs.values()].map(describe).join("\n")
             : "No loops running.",
           "info",
         );
@@ -141,6 +153,45 @@ export default function (pi: ExtensionAPI) {
       } else {
         start(input, ctx);
       }
+    },
+  });
+
+
+  // The same loops as a tool, so an agent can schedule itself the way Claude Code's
+  // CronCreate / CronList / CronDelete do. Needed by workflows such as the
+  // orchestrator's monitoring pass, which has to start its own recurring job.
+  pi.registerTool({
+    name: "loop",
+    label: "Loop",
+    description:
+      "Schedule, list or cancel recurring prompts for this session. A recurring prompt is sent to this session as a user message on the interval, only while the session is idle, and ends when the session ends or after 7 days.",
+    promptSnippet: "Schedule, list or cancel recurring prompts in this session",
+    promptGuidelines: [
+      "Use loop with action list before action create, so a recurring prompt is never registered twice.",
+      "Use loop with action create to replace Claude Code's CronCreate: every is a number plus s, m or h (minimum 30s).",
+    ],
+    parameters: Type.Object({
+      action: StringEnum(["create", "list", "delete"] as const),
+      every: Type.Optional(Type.String({ description: "create: interval such as 3m, 90s or 1h" })),
+      prompt: Type.Optional(Type.String({ description: "create: the prompt to send each time" })),
+      times: Type.Optional(Type.Number({ description: "create: stop after this many runs" })),
+      id: Type.Optional(Type.Number({ description: "delete: loop id from list" })),
+    }),
+    async execute(_id, params, _signal, _onUpdate, ctx) {
+      const text = (value: string) => ({ content: [{ type: "text" as const, text: value }], details: {} });
+      context = ctx;
+      if (params.action === "list") {
+        return text(jobs.size ? [...jobs.values()].map(describe).join("\n") : "No loops running.");
+      }
+      if (params.action === "delete") {
+        if (params.id === undefined) return text("delete needs an id.");
+        return text(remove(params.id) ? `Deleted loop ${params.id}.` : `No loop ${params.id}.`);
+      }
+      const everyMs = parseEvery((params.every ?? "").trim());
+      if (!everyMs || !params.prompt?.trim()) return text("create needs every (e.g. 3m) and a prompt.");
+      // The agent is mid-turn, so the first run waits for this turn to end.
+      const job = create(everyMs, params.prompt.trim(), params.times, ctx);
+      return text(typeof job === "string" ? job : `Created loop ${job.id}: every ${format(everyMs)}.`);
     },
   });
 
