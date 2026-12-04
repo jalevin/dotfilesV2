@@ -300,44 +300,44 @@ checksum = "sha256:a3911b5e0e1b1053f25ed0675f4c1c6aad1e2bfcf253df2b9be4caabd2edd
 url = "https://dl.google.com/go/go1.27.1.windows-amd64.zip"
 
 [[tools.hive]]
-version = "0.70.0"
+version = "0.77.0"
 backend = "github:colonyops/hive"
-specifiers = ["0.70.0"]
+specifiers = ["0.77.0"]
 
 [tools.hive."platforms.linux-arm64"]
-checksum = "sha256:a94e7a26ff4957afefcb913e6d7aee470afd6086d38598270897621b7010c282"
+checksum = "sha256:054afb73967829c7680aa190d2710f7ecf744f51a2ac7140646126481fee2e14"
 checksum_source = "mise-versions"
-url = "https://github.com/colonyops/hive/releases/download/v0.70.0/hive_Linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/colonyops/hive/releases/assets/711262365"
+url = "https://github.com/colonyops/hive/releases/download/v0.77.0/hive_Linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/colonyops/hive/releases/assets/829862773"
 
 [tools.hive."platforms.linux-arm64-musl"]
-checksum = "sha256:a94e7a26ff4957afefcb913e6d7aee470afd6086d38598270897621b7010c282"
+checksum = "sha256:054afb73967829c7680aa190d2710f7ecf744f51a2ac7140646126481fee2e14"
 checksum_source = "mise-versions"
-url = "https://github.com/colonyops/hive/releases/download/v0.70.0/hive_Linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/colonyops/hive/releases/assets/711262365"
+url = "https://github.com/colonyops/hive/releases/download/v0.77.0/hive_Linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/colonyops/hive/releases/assets/829862773"
 
 [tools.hive."platforms.linux-x64"]
-checksum = "sha256:3692b9b786ee9d1db83eb06b8efabce832df41340bccde6aff2a003d89c73c18"
+checksum = "sha256:05256659ad7ae7fa8437e20662c36730d3bd3eb21bd8e54c785370de81a42380"
 checksum_source = "mise-versions"
-url = "https://github.com/colonyops/hive/releases/download/v0.70.0/hive_Linux_x86_64.tar.gz"
-url_api = "https://api.github.com/repos/colonyops/hive/releases/assets/711262364"
+url = "https://github.com/colonyops/hive/releases/download/v0.77.0/hive_Linux_x86_64.tar.gz"
+url_api = "https://api.github.com/repos/colonyops/hive/releases/assets/829862776"
 
 [tools.hive."platforms.linux-x64-musl"]
-checksum = "sha256:3692b9b786ee9d1db83eb06b8efabce832df41340bccde6aff2a003d89c73c18"
+checksum = "sha256:05256659ad7ae7fa8437e20662c36730d3bd3eb21bd8e54c785370de81a42380"
 checksum_source = "mise-versions"
-url = "https://github.com/colonyops/hive/releases/download/v0.70.0/hive_Linux_x86_64.tar.gz"
-url_api = "https://api.github.com/repos/colonyops/hive/releases/assets/711262364"
+url = "https://github.com/colonyops/hive/releases/download/v0.77.0/hive_Linux_x86_64.tar.gz"
+url_api = "https://api.github.com/repos/colonyops/hive/releases/assets/829862776"
 
 [tools.hive."platforms.macos-arm64"]
-checksum = "sha256:d6ccaa34c891264ef6a72b7af0ef440e0b6462f461392a52eab20c5335d76af7"
-url = "https://github.com/colonyops/hive/releases/download/v0.70.0/hive_Darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/colonyops/hive/releases/assets/711262366"
+checksum = "sha256:4d3970b59ede128f11192f7a15156855e09c7ba7483134a0fda8a7eb5cc73ae9"
+url = "https://github.com/colonyops/hive/releases/download/v0.77.0/hive_Darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/colonyops/hive/releases/assets/829862865"
 
 [tools.hive."platforms.macos-x64"]
-checksum = "sha256:044650213b21ffc4f553b5bab4ff89eb3ff0bcf47c31397d1355a3d6b223c483"
+checksum = "sha256:d96c159e77a078c5bcce717a73bbfd21aeaa9437264ae3b015853f76b9afd487"
 checksum_source = "mise-versions"
-url = "https://github.com/colonyops/hive/releases/download/v0.70.0/hive_Darwin_x86_64.tar.gz"
-url_api = "https://api.github.com/repos/colonyops/hive/releases/assets/711262362"
+url = "https://github.com/colonyops/hive/releases/download/v0.77.0/hive_Darwin_x86_64.tar.gz"
+url_api = "https://api.github.com/repos/colonyops/hive/releases/assets/829862772"
 
 [[tools.node]]
 version = "24.15.0"
