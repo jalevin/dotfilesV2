@@ -1,5 +1,28 @@
 # TODO
 
+## Post-quantum SSH key exchange
+
+Apple's `/etc/ssh/crypto.conf` sets `KexAlgorithms ^ecdh-sha2-nistp256`,
+which puts a classical key exchange first, so macOS SSH (including `git push`)
+skips the post-quantum hybrids OpenSSH would otherwise use. The fix is a first
+line in `~/.ssh/config`, above every `Include` and `Host` block:
+`KexAlgorithms ^mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com`.
+Background: <https://sudolabs.nz/blog/macos-ssh-post-quantum-key-exchange-fix>.
+
+- [x] Work machine: line added; GitHub now negotiates `mlkem768x25519-sha256`.
+- [x] Work machine: change published to `dotfiles-private` (remote `main`
+      has the line).
+- [ ] Personal machine: `mise run private-config:pull`, then check
+      `ssh -v -T git@github.com 2>&1 | grep "kex: algorithm"` shows
+      `mlkem768x25519` or `sntrup761x25519`.
+- [ ] Servers (homesrv, raspi, pihole, and the web hosts in `~/.ssh/config`):
+      `ssh -V` is 9.0 or later and `sudo sshd -T | grep ^kexalgorithms` still
+      lists `mlkem768x25519` or `sntrup761x25519` (a hardening line can drop
+      them).
+- [ ] Optional, HTTPS hosts: with Homebrew OpenSSL 3.5 or later,
+      `openssl s_client -connect host:443 -groups X25519MLKEM768` reports
+      `Negotiated TLS1.3 group: X25519MLKEM768`.
+
 ## Private SSH configuration
 
 - [ ] Verify private SSH configuration restoration on the second laptop using
