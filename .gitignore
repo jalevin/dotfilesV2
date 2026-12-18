@@ -65,6 +65,7 @@ home/.ai/skills/*
 !home/.ai/skills/obsidian-cli/
 !home/.ai/skills/summarize/
 !home/.ai/skills/telegram/
+!home/.ai/skills/graveyard/
 # Dev lifecycle: research -> plan -> build -> rethink -> review -> pr -> babysit,
 # plus stack and review-batch. research, plan, rethink, and pr started as copies
 # of hay-kot/dotfiles skills.
