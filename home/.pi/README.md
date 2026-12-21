@@ -89,8 +89,8 @@ other machine's servers. Servers you add by hand are left alone.
 
 | Server | Machines | Notes |
 | --- | --- | --- |
-| `hive-drive` | both | Hive canvases, documents, and layout (`127.0.0.1:50505/mcp/drive`) |
-| `hive-desktop` | both | Hive sessions, workspaces, inbox, actions, and schedules (`127.0.0.1:50505/mcp`) |
+| `hive-drive` | both | Hive documents, diff reviews, and layout (`hive mcp serve --toolset drive,layout`) |
+| `hive-desktop` | both | Hive sessions, workspaces, inbox, actions, and schedules (`hive mcp serve` with the other toolsets) |
 | `airbud` | Grafana | Sign in once with `pi mcp login airbud` |
 | `slack` | Grafana | Sign in once with `pi mcp login slack`. Slack has no dynamic client registration, so this reuses the Claude Slack plugin's published client ID (callback port 3118); Slack shows the session as that app |
 | `grot` | Grafana | `grot.wardbekker.com`; sign in once with `pi mcp login grot` |
@@ -99,8 +99,11 @@ other machine's servers. Servers you add by hand are left alone.
 All use `codemode` exposure: tools are called from codemode scripts instead of
 being declared to the model. Each server's `description` is what tells the model
 the server exists — Pi lists it in the system prompt — so keep it specific.
-Update the manifest if Hive's port changes. Session identity must follow the tool
-schemas; connecting a server does not authorize writing to another session's canvas.
+Hive's MCP bridge finds the running Desktop endpoint on each tool call, so no
+port goes in these configs. Use a `hive` CLI on PATH that matches the Desktop
+version so the tool schemas agree. For session-scoped tools, the bridge uses
+`HIVE_AGENT_SESSION` if set, otherwise the agent's working directory. A plain
+terminal outside a Hive checkout can connect but has no session Drive.
 
 ## Questions, Plannotator, and handoffs
 

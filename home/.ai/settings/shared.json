@@ -157,10 +157,24 @@
     ],
     "tui.effects.shimmer": false,
     "mcp_servers.hive-desktop": {
-      "url": "http://127.0.0.1:50505/mcp"
+      "command": "hive",
+      "args": ["mcp", "serve", "--toolset", "inbox,sessions,actions,diagnostics,flows,workspaces"]
     },
     "mcp_servers.hive-drive": {
-      "url": "http://127.0.0.1:50505/mcp/drive"
+      "command": "hive",
+      "args": ["mcp", "serve", "--toolset", "drive,layout"]
+    }
+  },
+  "claudeMcp": {
+    "hive-desktop": {
+      "type": "stdio",
+      "command": "hive",
+      "args": ["mcp", "serve", "--toolset", "inbox,sessions,actions,diagnostics,flows,workspaces"]
+    },
+    "hive-drive": {
+      "type": "stdio",
+      "command": "hive",
+      "args": ["mcp", "serve", "--toolset", "drive,layout"]
     }
   }
 }

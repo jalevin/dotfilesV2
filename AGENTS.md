@@ -188,14 +188,15 @@ in every context (the Telegram details are a skill for exactly this reason).
 
 ### Agent settings and machine-local state
 
-`home/.ai/settings/shared.json` defines managed Claude preferences and Codex
-config key paths. `grafana.json` and `personal.json` supply machine overrides,
-selected by the stamped `MISE_ENV`. These source files contain no credentials.
+`home/.ai/settings/shared.json` defines managed Claude preferences, Codex
+config key paths, and the Hive MCP servers shared by both. `grafana.json` and
+`personal.json` supply machine overrides selected by the stamped `MISE_ENV`.
+These source files contain no credentials.
 
-`mise run agent-settings` merges them into real `~/.claude/settings.json` and
-`~/.codex/config.toml` files. These two destinations are deliberately not
-symlinked: Codex writes worktree trust and app settings, and both tools can
-change their own preferences. The task preserves unmanaged keys and backs up
+`mise run agent-settings` merges settings into `~/.claude/settings.json` and
+`~/.codex/config.toml`, and converges Claude's user-scope MCP servers in
+`~/.claude.json`. These files are not symlinked: both tools write their own
+state and preferences there. The task preserves unmanaged keys and backs up
 existing files under each tool's `dotfiles-backups/` directory before changes.
 It uses Codex's native `config/batchWrite` API with a version check, rather than
 parsing or rewriting TOML itself. It makes no model calls.
@@ -207,8 +208,9 @@ parsing or rewriting TOML itself. It makes no model calls.
   plugins and removes Codex's Airbud server and the Grafana marketplace entry.
 - `claudeMcp` lists user-scope Claude MCP servers (null removes one). They live
   in `~/.claude.json`, which Claude rewrites constantly, so the task applies them
-  with `claude mcp add-json`/`remove` rather than editing that file. Grafana adds
-  `grot` to Claude, Codex, and Pi; personal removes it.
+  with `claude mcp add-json`/`remove` rather than editing that file. Shared
+  settings add the two Hive servers (`hive mcp serve`) to Claude, Codex, and Pi.
+  Grafana adds `grot` to all three; personal removes it.
 - Claude's `settings.local.json`, model choice, auth, and sessions remain local.
   The setup task does not read or write `settings.local.json`.
 - Plannotator's existing plugin setting is retained. The handwritten
@@ -391,6 +393,13 @@ the old absolute paths in local app state (Codex trust entries,
 refuses while Hive Desktop or any process with a working directory in the old
 folder is running. Hive's own databases record absolute paths too; the task
 reports them but does not edit them.
+
+Each machine's `hive/desktop/workspaces/mcps.yaml` overrides Hive's built-in
+`hive-drive` and `hive-desktop` entries with `hive mcp serve`. Hive generates
+workspace agent configs from that library. The bridge discovers the running
+Desktop endpoint on every call, so agent configs don't need a port. Keep the
+CLI pin in `home/.config/mise/config.toml` aligned with Hive Desktop so both
+sides agree on tool schemas. Leave Desktop's own `http.port` machine-local.
 
 Three things make the hive link the right shape:
 

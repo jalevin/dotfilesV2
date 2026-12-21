@@ -35,6 +35,8 @@ class AgentSettingsTests(unittest.TestCase):
 trust_level = "trusted"
 [mcp_servers.custom]
 url = "http://localhost:9999/mcp"
+[mcp_servers.hive-drive]
+url = "http://localhost:9998/mcp/drive"
 [desktop]
 customPreference = true
 ''')
@@ -44,7 +46,15 @@ customPreference = true
             local = home / '.claude/settings.local.json'
             local.write_text('{"model":"local-model"}')
 
-            before = {p: p.read_bytes() for p in (codex, claude, local)}
+            claude_state = home / '.claude.json'
+            claude_state.write_text(json.dumps({
+                'projects': {'/some/project': {'customPreference': True}},
+                'mcpServers': {
+                    'hive-drive': {'type': 'http', 'url': 'http://localhost:9998/mcp/drive'},
+                    'custom': {'type': 'http', 'url': 'http://localhost:9999/mcp'},
+                },
+            }))
+            before = {p: p.read_bytes() for p in (codex, claude, claude_state, local)}
             result = self.run_task(home, 'grafana', check=True)
             self.assertEqual(result.returncode, 1, result.stderr)
             self.assertEqual(before, {p: p.read_bytes() for p in before})
@@ -53,6 +63,16 @@ customPreference = true
             result = self.run_task(home, 'grafana')
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn('airbud-mcp-prod', codex.read_text())
+            self.assertNotIn('localhost:9998', codex.read_text())
+            self.assertIn('drive,layout', codex.read_text())
+            state = json.loads(claude_state.read_text())
+            old_state = json.loads(before[claude_state])
+            self.assertEqual(state['projects'], old_state['projects'])
+            self.assertEqual(state['mcpServers']['custom'], old_state['mcpServers']['custom'])
+            self.assertEqual(state['mcpServers']['hive-drive'], {
+                'type': 'stdio', 'command': 'hive', 'args': ['mcp', 'serve', '--toolset', 'drive,layout'],
+            })
+            self.assertEqual(state['mcpServers']['hive-desktop']['type'], 'stdio')
             self.assertTrue(json.loads(claude.read_text())['enabledPlugins']['grafana-enghub@grafana-ai-kit'])
             servers = json.loads((home / '.claude.json').read_text())['mcpServers']
             self.assertEqual(servers['grot'], {'type': 'http', 'url': 'https://grot.wardbekker.com/mcp'})
