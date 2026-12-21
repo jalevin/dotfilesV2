@@ -4,6 +4,7 @@
 # Private, machine-specific config lives in iCloud, one folder per profile:
 #   iCloud Drive/config/<profile>/        -> ~/.config/machine
 #   iCloud Drive/config/<profile>/hive/   -> ~/.config/hive
+#   iCloud Drive/config/<profile>/ktrlr/<file> -> ~/.config/ktrlr/<file>
 # Links point from the home directory into iCloud, never the other way: iCloud
 # Drive does not reliably sync symlinks stored inside it.
 #
@@ -57,7 +58,34 @@ link_dir() {
   echo "icloud-config-link: linked $name -> $target"
 }
 
+# Ktrlr's home also holds its socket, telemetry and generated files, so only
+# the config files are linked, one by one. Ktrlr and ktrl write these through
+# the link rather than replacing it.
+link_file() {
+  local link=$1 target=$2 name
+  name=${link/#$HOME/\~}
+  if [ -L "$link" ] && [ "$(readlink "$link")" = "$target" ]; then
+    echo "icloud-config-link: $name already -> $target"; return
+  fi
+  if [ -e "$link" ] && [ ! -L "$link" ]; then
+    echo "icloud-config-link: $name exists and is not a symlink; refusing to replace it" >&2
+    echo "  compare it with $target, move it aside, then re-run" >&2
+    return
+  fi
+  mkdir -p "$(dirname "$link")"
+  ln -sfn "$target" "$link"
+  echo "icloud-config-link: linked $name -> $target"
+}
+
 link_dir "$HOME/.config/machine" "$ROOT/$env"
+
+if [ -d "$ROOT/$env/ktrlr" ]; then
+  for f in daemon.json settings.json keys.json AGENTS.local.md; do
+    if [ -f "$ROOT/$env/ktrlr/$f" ]; then
+      link_file "$HOME/.config/ktrlr/$f" "$ROOT/$env/ktrlr/$f"
+    fi
+  done
+fi
 
 if [ -d "$ROOT/$env/hive" ]; then
   link_dir "$HOME/.config/hive" "$ROOT/$env/hive"
