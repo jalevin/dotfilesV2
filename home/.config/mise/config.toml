@@ -66,6 +66,3 @@ hive = { version = "0.77.0", minimum_release_age = "0s" }
 
 [dotfiles]
 "~/.ssh/config" = { mode = "track" }
-"~/.ssh/homesrv-hive-key-0.pub" = { mode = "track" }
-"~/.ssh/homesrv-hive.conf" = { mode = "track" }
-"~/.ssh/homesrv-hive.known_hosts" = { mode = "track" }

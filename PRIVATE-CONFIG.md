@@ -4,11 +4,8 @@ Portable SSH configuration is tracked in place by mise and synced manually to
 `git@github.com:jalevin/dotfiles-private.git`. The public dotfiles repository
 contains the tracking declarations and tasks, but no SSH file contents.
 
-The initial files are `~/.ssh/config`, `~/.ssh/homesrv-hive.conf`,
-`~/.ssh/homesrv-hive.known_hosts`, and `~/.ssh/homesrv-hive-key-0.pub`.
-They apply to both laptops. Private SSH keys stay in 1Password; Hive API
-credentials and Claude authentication stay on the VM. Contents in the private
-repository are not encrypted by mise. Do not add credentials or recovery keys
+The shared file is `~/.ssh/config`. Private SSH keys stay in 1Password.
+Contents in the private repository are not encrypted by mise. Do not add credentials or recovery keys
 to this history.
 
 ## Daily use
@@ -39,7 +36,7 @@ and the personal age key still use the existing 1Password tasks.
 2. Sign into 1Password and enable its SSH agent. Authenticate GitHub so the
    private repository can be read. `gh auth login` can use HTTPS before SSH
    configuration is restored; check local Git URL rewrites if Git still uses SSH.
-3. Back up any existing copies of the four SSH files. Inspect `mise dot paths`,
+3. Back up any existing copy of `~/.ssh/config`. Inspect `mise dot paths`,
    `mise dot history`, and `mise dot origin` before adopting. Do not run
    `mise dot save` on a new laptop before adopting the shared history.
 4. Adopt the private history without installing packages or running setup tasks:
@@ -54,11 +51,10 @@ and the personal age key still use the existing 1Password tasks.
    Review any conflicts. Do not use `--replace-history` or `--take-remote-all`
    without first inspecting and backing up the local state. If the machine
    already has unrelated mise history, resolve that explicitly before adopting.
-5. Check `ssh -G homesrv-hive-direct`, connect with
-   `ssh homesrv-hive-direct` while on the personal tailnet, and test Hive Desktop.
-   Use the jump-host alias `homesrv-hive` when the network path requires it.
+5. Check the restored aliases with `ssh -G <host>` and test SSH access to a
+   known host.
 
-After successful verification on both laptops, remove the four SSH entries
+After successful verification on both laptops, remove the SSH config entry
 from the custom 1Password sync list. Keep the old documents temporarily as a
 fallback.
 

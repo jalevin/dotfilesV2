@@ -5,7 +5,7 @@ import { tmpdir, homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-test('both machine profiles sync every dependency of the included Hive SSH config', () => {
+test('both machine profiles sync SSH config and keep the SOPS key personal', () => {
   for (const environment of ['grafana', 'personal']) {
     const result = spawnSync('bash', ['-c',
       'source "$1"; show() { printf "%s\\t%s\\n" "$1" "$2"; }; secrets_each_file show',
@@ -16,9 +16,6 @@ test('both machine profiles sync every dependency of the included Hive SSH confi
     const files = new Map(result.stdout.trim().split('\n').map(line => line.split('\t')));
     for (const [document, file] of [
       ['ssh-config', 'config'],
-      ['ssh-homesrv-hive-config', 'homesrv-hive.conf'],
-      ['ssh-homesrv-hive-known-hosts', 'homesrv-hive.known_hosts'],
-      ['ssh-homesrv-hive-key', 'homesrv-hive-key-0.pub'],
     ]) {
       assert.equal(files.get(document), join(homedir(), '.ssh', file));
     }

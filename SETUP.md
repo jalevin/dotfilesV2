@@ -87,13 +87,10 @@ SSH and commit signing, and secrets are stored there as documents.
 - [ ] Test: `op account list`
 - [ ] Restore portable SSH configuration using [PRIVATE-CONFIG.md](PRIVATE-CONFIG.md).
       The 1Password SSH documents below remain a migration fallback.
-- [ ] Pull secrets (`~/.ssh/config`, its Hive VM include/host pin/public key selector, `/etc/hosts`; SOPS age key on personal only):
+- [ ] Pull secrets (`~/.ssh/config`, `/etc/hosts`; SOPS age key on personal only):
   ```bash
   mise run secrets-pull
   ```
-- [ ] For Hive, accept the main SSH config plus all three `ssh-homesrv-hive-*`
-      documents. With the personal tailnet connected, test `ssh homesrv-hive-direct`.
-      The matching private key comes from 1Password's SSH agent.
 - [ ] Test SSH: `ssh -T git@github.com`
 - [ ] Switch the dotfiles remote to SSH:
   ```bash

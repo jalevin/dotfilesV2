@@ -26,9 +26,9 @@ Background: <https://sudolabs.nz/blog/macos-ssh-post-quantum-key-exchange-fix>.
 ## Private SSH configuration
 
 - [ ] Verify private SSH configuration restoration on the second laptop using
-      [PRIVATE-CONFIG.md](PRIVATE-CONFIG.md#another-laptop). Confirm all four SSH
-      files are restored, SSH access works, and Hive Desktop connects.
-- [ ] After verification on both laptops, remove the four SSH document entries
+      [PRIVATE-CONFIG.md](PRIVATE-CONFIG.md#another-laptop). Confirm `~/.ssh/config`
+      is restored and SSH access works.
+- [ ] After verification on both laptops, remove the SSH config document entry
       from `tasks/secrets-common.sh` and update the secrets documentation. Keep
       the existing 1Password documents temporarily as a fallback; `/etc/hosts`
       and the personal SOPS key continue to use 1Password.
