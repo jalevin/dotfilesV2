@@ -82,6 +82,13 @@ The epic ID only exists after creation, so update the description with the real
 topic: `hive hc update <epic-id> --desc "Coordinated by dev-orchestrate. Events:
 orchestrate.<epic-id>"`. That recovers the topic if this chat is lost. Record the
 epic ID, task IDs, and topic in the chat.
+
+Tag the epic with its project so the Orchestrate Board can filter by it:
+`hive hc update <epic-id> --add-tag project:<name>`. Use a short name the user
+recognizes, such as the product or initiative; ask only when it is not obvious
+from the goal. Tasks inherit the epic's project, and untagged work shows under its
+repository name.
+
 Keep scratch files (batch JSON, dispatch output) in
 `${XDG_DATA_HOME:-$HOME/.local/share}/hive-orchestrate/<epic-id>/`, so a failed
 dispatch can be inspected and the iCloud-synced context directory stays clean.
