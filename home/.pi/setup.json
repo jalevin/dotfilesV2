@@ -4,6 +4,16 @@
     "npm:pi-intercom@0.18.1",
     "npm:pi-web-access@0.45.0"
   ],
+  "mcpServers": {
+    "ktrl": {
+      "command": "ktrl",
+      "args": [
+        "mcp"
+      ],
+      "exposure": "codemode",
+      "description": "ktrlr's daemon (ktrl): tasks and epics, coding sessions and chats (create, read, send, wait), Drive documents, reviews, notifications, and recall. Acts for the current ktrlr session when one is running."
+    }
+  },
   "agentOverrides": {
     "reviewer": {
       "model": "anthropic/claude-opus-5-5",

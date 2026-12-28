@@ -147,6 +147,12 @@
       "git-branch",
       "estimated-thread-cost"
     ],
-    "tui.effects.shimmer": false
+    "tui.effects.shimmer": false,
+    "mcp_servers.ktrl": {
+      "command": "ktrl",
+      "args": [
+        "mcp"
+      ]
+    }
   }
 }

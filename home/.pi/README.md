@@ -89,6 +89,7 @@ other machine's servers. Servers you add by hand are left alone.
 
 | Server | Machines | Notes |
 | --- | --- | --- |
+| `ktrl` | both | ktrlr's daemon over stdio (`ktrl mcp`): tasks, sessions, Drive, asks. Also global for Codex; ktrlr adds it to Claude and Codex in its own sessions, but never to Pi, hence this entry |
 | `airbud` | Grafana | Sign in once with `pi mcp login airbud` |
 | `slack` | Grafana | Sign in once with `pi mcp login slack`. Slack has no dynamic client registration, so this reuses the Claude Slack plugin's published client ID (callback port 3118); Slack shows the session as that app |
 | `grot` | Grafana | `grot.wardbekker.com`; sign in once with `pi mcp login grot` |
