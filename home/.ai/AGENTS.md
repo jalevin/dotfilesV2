@@ -108,6 +108,14 @@ against that base, not `main`.
 For other people's PRs, use `dev-review` (it posts to GitHub after approval)
 or `dev-review-batch` for a queue.
 
+## Closing out sessions
+
+When work stalls or it's not time for it yet, use the `graveyard` skill. It
+reads the session, recommends where the work goes (PR, repo history, or the
+iCloud graveyard, with internal data in `~/graveyard-local`), and asks
+before stopping the session. Search old work in
+`iCloud Drive/graveyard/INDEX.md`.
+
 ## Telegram
 
 I can receive notifications and answer blocking questions on my phone. Use
