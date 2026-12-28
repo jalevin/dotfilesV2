@@ -1,19 +1,19 @@
 ---
 name: obsidian
 description: >
-  Save documents to the .hive/ context directory (symlinked into Obsidian). Use when the user asks
+  Save documents to the .hive/ context directory (the repo's ktrlr Drive project). Use when the user asks
   to save, write, or put a document into their notebook.
-allowed-tools: "Bash(mkdir:*),Bash(hive:*),Bash(git:*),Bash(date:*),Write,Read"
+allowed-tools: "Bash(mkdir:*),Bash(ktrl:*),Bash(git:*),Bash(date:*),Write,Read"
 ---
 
-# Obsidian / Hive Context
+# Obsidian / Drive Context
 
-Save structured documents into the `.hive/` context directory. This directory is symlinked into the user's Obsidian vault, so anything written here appears in Obsidian automatically.
+Save structured documents into the `.hive/` context directory. `.hive` links to the repo's ktrlr Drive project (`~/.local/share/ktrlr/drive/<owner>/<repo>/`), so documents show in ktrlr's Drive page and reader. It is not part of the Obsidian vault.
 
 ## Context Directory
 
 **IMPORTANT:** `.hive` must be a symlink, not a directory. If it doesn't exist, run
-`hive ctx init` to create it — NEVER use `mkdir` for `.hive` itself.
+`ktrl drive init` to create it — NEVER use `mkdir` for `.hive` itself.
 
 ## Document Types and Paths
 
@@ -25,7 +25,7 @@ Save structured documents into the `.hive/` context directory. This directory is
 
 ## Writing a Document
 
-1. **Confirm `.hive/` exists** — if not, run `hive ctx init`
+1. **Confirm `.hive/` exists** — if not, run `ktrl drive init`
 2. **Create the target subdirectory** if it doesn't exist:
    ```bash
    mkdir -p .hive/<subdirectory>

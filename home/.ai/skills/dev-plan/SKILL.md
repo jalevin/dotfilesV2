@@ -8,7 +8,7 @@ description: >
   a short plan in one pass. Use when the user wants to plan a feature, task, bug fix,
   or ticket before implementing.
 argument-hint: "[small] [research doc path or task]"
-allowed-tools: "Bash(git status:*),Bash(git log:*),Bash(git diff:*),Bash(git rev-parse:*),Bash(hive:*),Bash(~/.claude/skills/dev-research/scripts/doc-meta.sh),AskUserQuestion,Read,Write,Task(*),subagent"
+allowed-tools: "Bash(git status:*),Bash(git log:*),Bash(git diff:*),Bash(git rev-parse:*),Bash(ktrl:*),Bash(ktrlr:*),Bash(~/.claude/skills/dev-research/scripts/doc-meta.sh),AskUserQuestion,Read,Write,Task(*),subagent"
 ---
 
 # Implementation Plan
@@ -18,7 +18,7 @@ You write the plan yourself -- you already hold the research and every decision,
 handing drafting to a sub-agent only costs a re-read. Most of the value comes from
 aligning with the user in Steps 2-3, before the plan exists.
 
-`.hive` must be a symlink. If it is missing, run `hive ctx init` -- never `mkdir`.
+`.hive` must be a symlink to the repo's ktrlr Drive project. If it is missing, run `ktrl drive init` -- never `mkdir`.
 
 ## Choose the mode
 
@@ -34,7 +34,7 @@ no research doc.
 
 ## Step 1: Read the Research
 
-Read the research doc in full. If none was given, run `hive ctx ls` and ask which to
+Read the research doc in full. If none was given, run `ls -t .hive/research/` and ask which to
 use. If there is none at all, suggest `/dev-research` first.
 
 If the doc's `commit` differs from HEAD, run `git diff --stat <commit>..HEAD` and
@@ -179,10 +179,15 @@ Fix the issues that hold up. If a fix changes a decision the user made, ask firs
 ## Step 6: Present
 
 ```bash
-hive todo add \
-  --title "Review plan: <description>" \
-  --uri "review://.hive/plans/<filename>"
+doc=$(realpath .hive/plans/<filename>)
+ktrl notification raise --level needs --source dev-plan \
+  --title "Review plan: <description>" --body "ktrlr://file/local$doc"
+ktrlr do link.open --url "ktrlr://file/local$doc"
 ```
+
+The link opens the document in ktrlr's Drive reader, where the user can comment on
+it and send the comments back to this agent. If the app is not running, the
+notification still waits in the bell.
 
 Give the user the plan path, the phase list, what the approach challenge and review
 changed (if they ran), and that `/dev-build` implements it. Iterate on feedback in the
@@ -338,10 +343,15 @@ tags: [relevant tags]
 ### Finish
 
 ```bash
-hive todo add \
-  --title "Review plan: <short-description>" \
-  --uri "review://.hive/plans/<filename>"
+doc=$(realpath .hive/plans/<filename>)
+ktrl notification raise --level needs --source dev-plan \
+  --title "Review plan: <short-description>" --body "ktrlr://file/local$doc"
+ktrlr do link.open --url "ktrlr://file/local$doc"
 ```
+
+The link opens the document in ktrlr's Drive reader, where the user can comment on
+it and send the comments back to this agent. If the app is not running, the
+notification still waits in the bell.
 
 Give the user the plan path, a 2-4 bullet summary of the files and steps, and any
 `[GAP:]` items. Ask a question only if the answer would change the approach.

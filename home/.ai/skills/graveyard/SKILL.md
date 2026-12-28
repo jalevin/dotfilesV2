@@ -1,6 +1,6 @@
 ---
 name: graveyard
-description: Close out stale or parked coding sessions. For each session, reads the agent transcript (pi, Claude Code or Codex), then what is on disk, and recommends where the work should go - finish it (commit, PR, done), commit it into the repo as history, archive it to the iCloud graveyard (partial research, datasets), or drop it - and what happens to the session (close, park, keep). Asks before acting, then spins down the session's tmux and Docker Compose containers. Also sweeps orphans left by deleted sessions. Use when the user says graveyard, close out sessions, clean up sessions, park or bury work, or has too many half-finished sessions.
+description: Close out stale or parked coding sessions. For each session, reads the agent transcript (pi, Claude Code or Codex), then what is on disk, and recommends where the work should go - finish it (commit, PR, done), commit it into the repo as history, archive it to the iCloud graveyard (partial research, datasets), or drop it - and what happens to the session (close, park, keep). Asks before acting, then stops the ktrlr session and its Docker Compose containers. Also sweeps orphans left by deleted sessions. Use when the user says graveyard, close out sessions, clean up sessions, park or bury work, or has too many half-finished sessions.
 ---
 
 # Graveyard
@@ -9,9 +9,8 @@ The goal is to make stopping work cheap. Each session's work ends up
 somewhere you can find it again: in the repo, or in the graveyard. After
 that, the session, its containers, and its worktree can go.
 
-The session manager today is Hive. The steps that talk to Hive are marked
-**(Hive)**. Swap them out when sessions move to ktrlr; the decision steps and
-the record format stay the same.
+The session manager is ktrlr: `ktrl session` manages sessions, and their
+terminals run in herdr-core.
 
 Scripts live in this skill's `scripts/` folder. Call it `$S` below.
 
@@ -36,10 +35,10 @@ boundaries like that before recommending repo-history.
 
 **What happens to the session**
 
-| Session | Effect **(Hive)** |
+| Session | Effect |
 | --- | --- |
-| **close** | `docker compose -p P down` on the session's compose projects, keeping volumes unless the user says otherwise. Then `hive session delete <id>`, which also kills tmux. Use `--force` only after the session's work landed: pushed, preserved, or confirmed as drop. |
-| **park** | `docker compose -p P stop`, kill the tmux session, and `hive session tags update --add parked <id>`. The worktree stays, and `hive session start <id>` resumes. |
+| **close** | `docker compose -p P down` on the session's compose projects, keeping volumes unless the user says otherwise. Then `ktrl session delete <id>`, which ends its terminals and removes the checkout ktrlr made (an adopted `--path` folder, `owned: false`, stays). It refuses work at risk (`ktrl session risk <id>`); use `--force` only after the session's work landed: pushed, preserved, or confirmed as drop. |
+| **park** | `docker compose -p P stop`, `ktrl session stop <id>` (ends its terminals, keeps the checkout), and `ktrl session update <id> --add-tag parked`. `ktrl session start <id>` resumes. |
 | **keep** | No change. |
 
 Never close or merge PRs, delete remote branches, or force-push. Before any
@@ -72,14 +71,14 @@ incident IDs, infra sizing, or datasets built from them. For those:
 
 ## Workflow
 
-### 0. Inventory (Hive)
+### 0. Inventory
 
 ```sh
 $S/inventory.py --stale-days 7 > /tmp/graveyard-inventory.json
 ```
 
-This lists sessions with their idle days, git state, PR, transcripts, tmux,
-and compose projects. It also lists orphans. Show a compact overview, then
+This lists active and stopped ktrlr code sessions with their idle days, git
+state, PR, transcripts, terminals, and compose projects. It also lists orphans. Show a compact overview, then
 handle the sessions the user names, or the stale ones oldest first.
 
 ### 1. Read the conversation first
@@ -100,18 +99,19 @@ In the worktree:
 - Check whether the work is pushed with the inventory's `git.head_on_remote`,
   which compares HEAD with the remote branch, the remote default branch, and
   the PR head through `ls-remote`.
-  - **(Hive)** worktrees have no fetch refspec, so `origin/*` is stale.
-    `unpushed_commits` and `hive session delete` both over-report unpushed
-    work. Use `--force` only after `head_on_remote` is true, or after
-    `git ls-remote origin <branch>` matches HEAD.
+  - Worktrees off a shared clone can have stale `origin/*` refs, so
+    `unpushed_commits` can over-report unpushed work. Use `--force` only
+    after `head_on_remote` is true, or after `git ls-remote origin <branch>`
+    matches HEAD.
 - `git log --oneline <base>..HEAD` and `git status --short`
 - `git diff --stat`, plus the untracked files with their sizes
   (`git ls-files --others --exclude-standard | xargs du -sh`)
 - the PR: `gh pr view --json number,state,isDraft,title,url,mergeable`
 - the repo's visibility and size: `gh repo view --json visibility,isPrivate`,
   and the contributor count from `gh api repos/{o}/{r}/contributors --jq length`
-- the `.hive/` docs the transcript wrote. `.hive` is a symlink to a shared
-  per-repo space, so take only this session's files. Agents often write
+- the `.hive/` docs the transcript wrote. `.hive` is a symlink to the repo's
+  ktrlr Drive project, a space shared by every session of the repo, so take
+  only this session's files. Agents often write
   research through scripts, not edit tools, so the digest's file list is
   incomplete. Also list `.hive/` files modified during the session's dates
   (`ls -lt`), and match them to topics in the transcript.
@@ -120,8 +120,9 @@ In the worktree:
 - data: large or generated files (`*.json`, `*.csv`, `*.parquet`, output
   folders). Note where any raw inputs live outside the worktree, such as
   `/tmp`.
-- **(Hive)** `hive-agent peek <slug>`. Don't act on a session whose agent is
-  `busy` or waiting on `approval` without saying so first.
+- `ktrl session read <id>` (the agent's screen) and the inventory's terminal
+  `status`. Don't act on a session whose agent is `working` or `blocked`
+  without saying so first.
 
 ### 3. Recommend and ask
 
@@ -169,12 +170,12 @@ separate. Wait for an answer for each session before doing anything to it.
   question-and-answer rounds, write a decision log into the entry's `docs/`.
   A summary in the record is not enough.
 
-### 5. Orphans (Hive)
+### 5. Orphans
 
-- **tmux sessions without a Hive session:** list each one's panes and folders
-  (`tmux list-panes -s -t <name> -F '#{pane_current_command} #{pane_current_path}'`).
-  If a folder holds a git worktree with unmerged work, treat it as a session,
-  starting at step 1. Otherwise kill the ones the user picks.
+- **Terminals of a session that no longer exists:** the inventory lists their
+  address and folder. If a folder holds a git worktree with unmerged work,
+  treat it as a session, starting at step 1. Otherwise end the ones the user
+  picks (`ktrlr do terminal.kill --terminal <address>`, or close the pane).
 - **Compose projects whose working_dir is gone:** run `docker compose -p P
   down` for the ones the user picks. Use `docker rm -f` if compose can't find
   the project.
@@ -182,15 +183,17 @@ separate. Wait for an answer for each session before doing anything to it.
   infrastructure alone, such as `shared-mysql` and `traefik-proxy`.
 - **Orphan transcripts:** page through them about 10 at a time. Show the
   first user message and the last assistant message, then let the user pick
-  which get a graveyard record. Look for the branch in
-  `~/.local/share/hive/repos/.bare/*` or on the remote.
+  which get a graveyard record. Look for the branch in the repo's shared clone
+  under `~/.local/share/ktrlr/repos/` or on the remote. Transcripts whose
+  folder names contain `hive-repos` come from the retired Hive session manager;
+  its checkouts are deleted, so the remote is the only place left to look.
 
 ### 6. Report
 
 End with:
 - the outcome per session, with links to the PRs and entries
 - the sessions closed or parked
-- the containers and tmux sessions stopped
+- the containers and terminals stopped
 - disk freed
 - anything skipped
 
@@ -205,7 +208,7 @@ branch: <branch>
 pr: <url or none> (<state>)
 status: graveyard | graveyard + repo-history
 local_data: <~/graveyard-local/... path, when the entry holds internal data>
-session: hive:<id>
+session: ktrlr:<id>
 worktree: <path> (deleted|kept)
 last_activity: <iso date>
 archived_at: <iso date>

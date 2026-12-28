@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Inventory Hive sessions and the resources around them, as one JSON document.
+"""Inventory ktrlr coding sessions and the resources around them, as one JSON document.
 
-Reports each Hive session with its age, git state, PR, transcripts, tmux
-session and Docker Compose projects, plus orphans: tmux sessions, compose
-projects and transcript folders whose Hive worktree no longer exists.
+Reports each active or stopped ktrlr code session with its age, git state, PR,
+transcripts, terminals and Docker Compose projects, plus orphans: terminals no
+session owns, compose projects, and transcript folders whose checkout no longer
+exists. Transcripts left by the retired Hive session manager count as orphans
+too, so old work can still be found.
 
 Read-only. Usage: inventory.py [--stale-days N]
 """
@@ -16,7 +18,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 HOME = Path.home()
-HIVE_REPOS = HOME / ".local/share/hive/repos"
+KTRLR_REPOS = HOME / ".local/share/ktrlr/repos"
+# Checkouts of the retired Hive session manager. The folders are gone, but their
+# transcripts remain and show up as orphans.
+OLD_HIVE_REPOS = HOME / ".local/share/hive/repos"
+SESSION_ROOTS = (KTRLR_REPOS, OLD_HIVE_REPOS)
 PI_SESSIONS = HOME / ".pi/agent/sessions"
 CLAUDE_PROJECTS = HOME / ".claude/projects"
 CODEX_SESSIONS = HOME / ".codex/sessions"
@@ -90,8 +96,8 @@ def git_state(path):
     pr = run(["gh", "pr", "view", "--json", "number,state,url,isDraft,title,headRefOid"], path)
     pr = json.loads(pr) if pr else None
     head = run(["git", "rev-parse", "HEAD"], path)
-    # Hive worktrees have no fetch refspec, so origin/* refs go stale and the
-    # counts above can report pushed work as unpushed. Ask the remote instead.
+    # Worktrees off a shared clone may have stale origin/* refs, so the counts
+    # above can report pushed work as unpushed. Ask the remote instead.
     remote_heads = {line.split("\t")[1]: line.split("\t")[0]
                     for line in run(["git", "ls-remote", "origin", "HEAD", f"refs/heads/{branch}"], path).splitlines()
                     if "\t" in line}
@@ -132,32 +138,46 @@ def main():
     args = ap.parse_args()
     now = datetime.now(timezone.utc)
 
-    sessions = [json.loads(l) for l in run(["hive", "session", "ls", "--server", "local"]).splitlines() if l.strip()]
-    tmux = set(run(["tmux", "ls", "-F", "#{session_name}"]).splitlines())
+    sessions = []
+    for state in ("active", "stopped"):
+        listed = run(["ktrl", "session", "list", "--state", state])
+        sessions += [x for x in (json.loads(listed)["sessions"] if listed else []) if x.get("kind") == "code"]
+    listed = run(["ktrl", "terminal", "list"])
+    terminals = json.loads(listed)["terminals"] if listed else []
     projects, loose = compose_projects()
 
-    claimed_tmux, claimed_projects, claimed_transcript_dirs = set(), set(), set()
+    claimed_projects, claimed_transcript_dirs = set(), set()
+    session_ids = set()
     out_sessions = []
     for s in sessions:
         path = s["path"]
+        session_ids |= {s["id"], s["id"].split("/", 1)[-1]}
         ts = transcripts_for(path)
         claimed_transcript_dirs |= {str(pi_dir_for(path)), str(claude_dir_for(path))}
-        act = last_activity(ts) or datetime.fromisoformat(s["updated_at"])
+        act = last_activity(ts) or datetime.fromisoformat(s["updated_at"].replace("Z", "+00:00"))
         compose = [p for p in projects.values() if p["working_dir"] and p["working_dir"].startswith(path)]
         claimed_projects |= {p["project"] for p in compose}
-        if s["slug"] in tmux:
-            claimed_tmux.add(s["slug"])
         days = (now - act).days
         out_sessions.append({
             "id": s["id"], "name": s["name"], "slug": s["slug"], "repo": s["repo"],
-            "remote": s["remote"], "path": path, "tags": s["tags"],
+            "remote": s["remote"], "path": path, "tags": s["tags"], "state": s["state"],
+            # owned: ktrlr made the checkout, so delete removes it. An adopted
+            # folder (--path) is never touched by recycle or delete.
+            "owned": s.get("owned"),
             "last_activity": act.isoformat(), "idle_days": days, "stale": days >= args.stale_days,
-            "tmux": s["slug"] in tmux, "git": git_state(path),
-            "transcripts": ts, "compose_projects": compose,
+            "terminals": [{"name": t["name"], "status": t.get("status")} for t in s.get("terminals", [])],
+            "git": git_state(path), "transcripts": ts, "compose_projects": compose,
         })
 
-    # Desktop chat workspaces and the Hive server itself are not coding sessions.
-    orphan_tmux = sorted(t for t in tmux - claimed_tmux if not t.startswith("agentws-") and t != "hive")
+    # Plain terminals (the Terminals space) are the person's own shells, not
+    # orphans; only terminals labeled for a session that no longer exists are.
+    orphan_terminals = sorted(
+        ({"address": t["address"], "cwd": t.get("cwd"), "space": t["labels"].get("ktrlr.space")}
+         for t in terminals
+         if t["labels"].get("ktrlr.space", "terminals") not in ("terminals", "")
+         and t["labels"]["ktrlr.space"] not in session_ids
+         and t["labels"].get("ktrlr.session", t["labels"]["ktrlr.space"]) not in session_ids),
+        key=lambda t: t["address"])
 
     orphan_projects = []
     for name, p in projects.items():
@@ -165,11 +185,12 @@ def main():
             continue
         wd = p["working_dir"]
         p["worktree_exists"] = bool(wd) and Path(wd).is_dir()
-        p["hive_worktree"] = wd.startswith(str(HIVE_REPOS))
+        p["session_checkout"] = any(wd.startswith(str(r)) for r in SESSION_ROOTS)
         orphan_projects.append(p)
 
     orphan_transcripts = []
-    for d in list(PI_SESSIONS.glob("*hive-repos*")) + list(CLAUDE_PROJECTS.glob("*hive-repos*")):
+    dirs = [d for pat in ("*hive-repos*", "*ktrlr-repos*") for root in (PI_SESSIONS, CLAUDE_PROJECTS) for d in root.glob(pat)]
+    for d in dirs:
         if str(d) in claimed_transcript_dirs or ".bare" in d.name or "-bare-" in d.name:
             continue
         files = sorted(d.glob("*.jsonl"))
@@ -182,7 +203,7 @@ def main():
         })
     live_paths = {s["path"] for s in sessions}
     for cwd, files in CODEX.items():
-        if cwd.startswith(str(HIVE_REPOS)) and cwd not in live_paths:
+        if any(cwd.startswith(str(r)) for r in SESSION_ROOTS) and cwd not in live_paths:
             orphan_transcripts.append({
                 "dir": cwd + " (codex)", "files": sorted(files),
                 "last_activity": last_activity(files).isoformat(),
@@ -194,7 +215,7 @@ def main():
         "generated_at": now.isoformat(), "stale_days": args.stale_days,
         "sessions": sorted(out_sessions, key=lambda s: -s["idle_days"]),
         "orphans": {
-            "tmux": orphan_tmux,
+            "terminals": orphan_terminals,
             "compose_projects": orphan_projects,
             "loose_containers": loose,
             "transcript_dirs": orphan_transcripts,

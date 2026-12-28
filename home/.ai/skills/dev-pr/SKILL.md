@@ -71,11 +71,11 @@ language defaults such as `go test ./...`. Run what applies. Fix failures and co
 the fixes before pushing; do not push code that fails its checks. Skip this step when
 only documentation changed, and say so.
 
-## Step 4 — Update Honeycomb tasks
+## Step 4 — Update ktrl tasks
 
-Only for `hive hc` tasks explicitly worked on in this session: mark finished ones
-`hive hc update <id> --status done`, comment progress on unfinished ones, and create
-follow-up tasks for work left over. Skip when no `hc` tasks were involved.
+Only for `ktrl task` items explicitly worked on in this session: mark finished ones
+`ktrl task update <id> --status done`, comment progress on unfinished ones, and create
+follow-up tasks for work left over. Skip when no tasks were involved.
 
 ## Step 5 — Push
 

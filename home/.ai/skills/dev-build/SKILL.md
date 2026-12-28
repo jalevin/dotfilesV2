@@ -14,12 +14,12 @@ Turn an approved plan into working, committed code, one slice at a time. The pla
 the contract: follow it, verify each phase the way the plan says, and when reality
 disagrees with the plan, stop and say so rather than improvising around it.
 
-`.hive` must be a symlink. If it is missing, run `hive ctx init` -- never `mkdir`.
+`.hive` must be a symlink to the repo's ktrlr Drive project. If it is missing, run `ktrl drive init` -- never `mkdir`.
 
 ## Step 1 — Load the plan
 
 Use the given plan path, or the newest plan in `.hive/plans/` for this branch
-(`hive ctx ls`). If several could apply, ask which.
+(`ls -t .hive/plans/`). If several could apply, ask which.
 
 Read the plan in full, then the research doc it links, then every file the first
 phase changes. If the plan's `commit` differs from `HEAD`, run

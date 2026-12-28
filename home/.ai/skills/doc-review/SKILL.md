@@ -29,9 +29,10 @@ blocks until the user approves, denies, or closes the tab.
 | any path     | That file directly (relative to cwd or absolute)             |
 | any URL      | That URL (Plannotator fetches `https://` natively)           |
 
-`.hive/` is a symlink into `~/.local/share/hive/context/`. Resolve it with `ls`
-or `find` — do NOT use Glob, it won't follow the symlink. If `.hive/` doesn't
-exist, tell the user to run `hive ctx init` and stop.
+`.hive/` is a symlink into the repo's ktrlr Drive project
+(`~/.local/share/ktrlr/drive/<owner>/<repo>/`). Resolve it with `ls` or `find` —
+do NOT use Glob, it won't follow the symlink. If `.hive/` doesn't exist, run
+`ktrl drive init` to create it.
 
 To pick the newest file on macOS, use `stat -f '%m %N'` and take the highest
 mtime. If no candidate is found, say which directory was empty and stop — don't

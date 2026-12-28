@@ -5,7 +5,7 @@ description: >
   .hive/research/. Use when the user asks for deep research, wants to understand how
   a feature works, or needs analysis of patterns and architecture across the codebase.
   Fans out parallel sub-agents only when the question spans several areas.
-allowed-tools: "Bash(git status:*),Bash(git log:*),Bash(git diff:*),Bash(git rev-parse:*),Bash(gh:*),Bash(hive:*),Bash(~/.claude/skills/dev-research/scripts/doc-meta.sh),WebSearch,Read,Write,Task(*)"
+allowed-tools: "Bash(git status:*),Bash(git log:*),Bash(git diff:*),Bash(git rev-parse:*),Bash(gh:*),Bash(ktrl:*),Bash(ktrlr:*),Bash(~/.claude/skills/dev-research/scripts/doc-meta.sh),WebSearch,Read,Write,Task(*)"
 ---
 
 # Research Codebase
@@ -19,12 +19,12 @@ You are a documentarian, not a critic. Describe what exists, where, and how it w
 Do not suggest improvements or changes unless the user asks. Sub-agents follow the
 same rule.
 
-`.hive` must be a symlink. If it is missing, run `hive ctx init` -- never `mkdir`.
+`.hive` must be a symlink to the repo's ktrlr Drive project. If it is missing, run `ktrl drive init` -- never `mkdir`.
 
 ## Step 1: Read Mentioned Files
 
 Read any files the user mentions (tickets, docs, JSON) in full before anything else.
-Run `hive ctx ls` to see existing research. If you reuse a prior doc, compare its
+Run `ls -t .hive/research/` to see existing research. If you reuse a prior doc, compare its
 `commit` to HEAD and treat changed areas as unverified.
 
 ## Step 2: Write the Research Questions
@@ -142,10 +142,15 @@ updates:
 ## Step 6: Finish
 
 ```bash
-hive todo add \
-  --title "Review research: <topic-slug>" \
-  --uri "review://.hive/research/<filename>"
+doc=$(realpath .hive/research/<filename>)
+ktrl notification raise --level needs --source dev-research \
+  --title "Review research: <topic-slug>" --body "ktrlr://file/local$doc"
+ktrlr do link.open --url "ktrlr://file/local$doc"
 ```
+
+The link opens the document in ktrlr's Drive reader, where the user can comment on
+it and send the comments back to this agent. If the app is not running, the
+notification still waits in the bell.
 
 Give the user the doc path, the TL;DR, and the open questions.
 

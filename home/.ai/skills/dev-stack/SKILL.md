@@ -32,7 +32,7 @@ should be a separate PR on top of it.
 2. **Suggest a rethink.** This is the natural point for `/dev-rethink` on the current
    branch: it works, and its boundary is being decided right now. Offer it once; do
    not block on it.
-3. **Create the branch.** Follow the repository's or Hive's branch naming. Ask for the
+3. **Create the branch.** Follow the repository's or ktrlr's branch naming (`ktrl rules resolve` shows the template). Ask for the
    name if none was given.
 
    ```bash
@@ -43,12 +43,12 @@ should be a separate PR on top of it.
 4. **Show the stack map** (see `show`) and note in one line what the new branch is
    for, so later reviews know what belongs where.
 
-When the new work should start in a separate Hive session, the new session usually
+When the new work should start in a separate ktrlr session, the new session usually
 starts on its own branch from `main`. Use `adopt` there instead.
 
 ## `adopt <parent>` — put the current branch on top of another
 
-For a branch that already exists, such as a fresh Hive session's branch, that should
+For a branch that already exists, such as a fresh ktrlr session's branch, that should
 sit on `<parent>`.
 
 - If the branch has no commits of its own yet (`git log main..HEAD` is empty), move it

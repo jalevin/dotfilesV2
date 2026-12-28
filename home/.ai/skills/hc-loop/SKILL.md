@@ -1,12 +1,12 @@
 ---
 name: hc-loop
 description: >
-  Autonomous orchestration loop for hive hc tasks. The high-capability
+  Autonomous orchestration loop for ktrl tasks. The high-capability
   manager model reads pending tasks, delegates implementation to cheaper
   worker sub-agents, critically reviews their output, and commits only code
   that passes quality checks. Runs to completion without stopping to ask
   questions.
-allowed-tools: "Bash(hive hc:*),Bash(git:*),Bash(task:*),Bash(make:*),Bash(go:*),Bash(bun:*),Bash(mi:*),Bash(pi:*),Read,Agent,subagent"
+allowed-tools: "Bash(ktrl task:*),Bash(gh repo view:*),Bash(git:*),Bash(task:*),Bash(make:*),Bash(go:*),Bash(bun:*),Bash(mi:*),Bash(pi:*),Read,Agent,subagent"
 argument-hint: "[epic-id | task-id | --all | --limit N]"
 ---
 
@@ -70,10 +70,17 @@ task context in the task prompt.
 
 ## Prerequisites Check
 
+Tasks live on the ktrl daemon and cover every repository, so scope each list to
+this one. Set `REPO` once (`owner/repo`):
+
+```bash
+REPO=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
+```
+
 Before starting the loop, verify the environment:
 
 ```bash
-hive hc list --status open   # confirm tasks exist
+ktrl task list --repo "$REPO"   # confirm open tasks exist
 git status                   # confirm clean working tree
 git branch --show-current    # confirm on a feature branch (never main)
 ```
@@ -84,12 +91,12 @@ hc-loop-autostash`), note it in the decision journal, and continue. Do NOT ask.
 If on `main`, create a feature branch automatically — do NOT stop and ask:
 
 1. Determine the branch name from context:
-   - If an epic or task ID was given: run `hive hc get <id>` and extract the
+   - If an epic or task ID was given: run `ktrl task show <id>` and extract the
      title. Lowercase it, strip punctuation, replace spaces with hyphens, take
      the first 4–5 meaningful words. Prefix with `feat/`. Example: "Add timers
      table migration" → `feat/add-timers-table-migration`.
    - If `--all` or no args: use the title of the first open task from
-     `hive hc list --status open` the same way.
+     `ktrl task list --repo "$REPO"` the same way.
 2. Run: `git checkout -b <branch-name>`
 3. Continue the loop on the new branch.
 
@@ -98,30 +105,30 @@ question).
 
 ## Step 1: Select Tasks
 
-**If an epic ID was given** (e.g., `hc-ngmspm9i` — a parent with children):
-- Run `hive hc list <id> --status open` to get all open child tasks
-- Skip tasks with unfinished blockers; `hive hc next <id>` returns the next unblocked leaf task
+**If an epic ID was given** (e.g., `t-ngmspm9i` — a parent with children):
+- Run `ktrl task list <id>` to get all open child tasks
+- Skip tasks with unfinished blockers; `ktrl task next <id>` returns the next unblocked leaf task
 
-**If a task ID or comma-separated list was given** (e.g., `hc-42` or
-`hc-42,hc-43`):
+**If a task ID or comma-separated list was given** (e.g., `t-42ab` or
+`t-42ab,t-43cd`):
 - Use those specific task IDs
 
 **If `--all` was given**:
-- Run `hive hc list --status open` to get all open tasks
+- Run `ktrl task list --repo "$REPO"` to get all open tasks
 - Check parent/child hierarchy — skip tasks with open blockers
 
 **If `--limit N` was given**:
-- Take the first N unblocked tasks from `hive hc list --status open`
+- Take the first N unblocked tasks from `ktrl task list --repo "$REPO"`
 
 **Default (no args)**:
-- Run `hive hc list --status open`
+- Run `ktrl task list --repo "$REPO"`
 - Use all open, unblocked tasks (same as `--all`) — do NOT ask the user to pick
 
 ## Step 2: Build Context for Each Task
 
 For each selected task, gather:
 
-1. **Task details**: `hive hc get <id>` — full description, acceptance
+1. **Task details**: `ktrl task show <id>` — full description, acceptance
    criteria, labels
 2. **Recent git history**: `git log --oneline -15`
 3. **Relevant files**: Based on the task description, identify and read the
@@ -147,10 +154,10 @@ Fill in the gathered context and send it as the worker's task:
 
 ---
 
-You are implementing hive hc task `<ID>`: `<TITLE>`
+You are implementing ktrl task `<ID>`: `<TITLE>`
 
 **Task Description**
-`<full hive hc get output>`
+`<full ktrl task show output>`
 
 **Codebase Context**
 `<relevant file contents with line numbers>`
@@ -163,7 +170,7 @@ You are implementing hive hc task `<ID>`: `<TITLE>`
 - Run lint with: `<lint command>`
 
 **Your job**
-1. Mark this task in-progress: `hive hc update <ID> --status in_progress --assign`
+1. Mark this task in-progress: `ktrl task update <ID> --status in_progress`
 2. Implement the task as described.
 3. Run tests and lint — fix any failures before reporting back.
 4. Do NOT commit — leave changes unstaged or staged but uncommitted.
@@ -207,7 +214,7 @@ git diff HEAD              # read every line
 ```bash
 git add -p                              # stage only task-related changes
 git commit -m "<clear message>"
-hive hc update <id> --status done       # mark task done
+ktrl task update <id> --status done      # mark task done
 ```
 
 **REVISE**: Minor issues a worker can fix. Resume/redispatch the worker with
@@ -221,7 +228,7 @@ revisions.
 ```bash
 git checkout -- .                        # discard changes
 git stash drop 2>/dev/null || true       # clean any worker stashes
-hive hc update <id> --status open        # no blocked status; say why with: hive hc comment create <id> "<reason>"
+ktrl task update <id> --status open      # no blocked status; say why with: ktrl task comment <id> "<reason>"
 ```
 
 Record the reason in the decision journal and **continue to the next task**.
@@ -235,7 +242,7 @@ Do not stop the loop.
 - <what changed and why, bullet point per file/area>
 - <any non-obvious decisions>
 
-closes hc-<id>
+closes <task-id>
 ```
 
 ## Step 6: Continue Until Done
@@ -259,5 +266,5 @@ Decision journal:
 - <task-id>: <decision> — <reason>
 - ...
 
-Remaining open: <hive hc list --status open count>
+Remaining open: <ktrl task list --repo "$REPO" count>
 ```

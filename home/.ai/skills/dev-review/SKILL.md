@@ -4,11 +4,11 @@ description: >
   Single-pass code review of the current branch (or a diff) that routes the changes
   to relevant concerns, dispatches fresh-context reviewer sub-agents, verifies findings
   to strip false positives, and saves a beginner-friendly design walkthrough,
-  ranked findings, and draft PR comments in a review file. Output goes to Hive canvas,
+  ranked findings, and draft PR comments in a review file. Output goes to the ktrlr session's diff pane,
   a GitHub review with inline comments (posted only after approval), or the file alone.
   Use when the user asks to review local changes, a branch, their own PR before it goes
   to humans, or someone else's PR.
-argument-hint: "[PR URL or base-branch] [--to hive|github|file]"
+argument-hint: "[PR URL or base-branch] [--to ktrlr|github|file]"
 ---
 
 # PR Review
@@ -47,9 +47,9 @@ other view. `--to` picks where else the review goes:
 
 | Destination | Default when | Also produces |
 |-------------|--------------|---------------|
-| `hive` | reviewing your own branch or PR | Hive canvas (Step 7) |
+| `ktrlr` | reviewing your own branch or PR | the review on the ktrlr session's diff pane (Step 7) |
 | `github` | the PR's author is someone else (`gh pr view --json author` vs `gh api user`) | one GitHub review: a summary body plus inline comments (Step 8) |
-| `file` | Hive is unavailable, or the user asks | nothing else |
+| `file` | ktrlr is unavailable, or the user asks | nothing else |
 
 State the destination with the routing decision in Step 2. `github` never means
 auto-posting: drafts are shown and posted only after the user approves the exact text.
@@ -443,7 +443,7 @@ materially revised text for review again.
 ## Step 6 — Save the review
 
 Save a copy to `.hive/reviews/YYYY-MM-DD-<slug>.md` (slug from branch/scope). If `.hive/`
-is not a symlink, run `hive ctx init` first — never create it as a plain directory. Always
+is not a symlink, run `ktrl drive init` first — never create it as a plain directory. Always
 use the lowercase `reviews/` directory so tooling can aggregate review feedback consistently.
 
 Include frontmatter:
@@ -461,43 +461,39 @@ tags: [component, topic]
 ---
 ```
 
-## Step 7 — Open the review in Hive canvas (`hive` destination)
+## Step 7 — Put the review on the session's diff (`ktrlr` destination)
 
 Skip this step for the `github` and `file` destinations.
 
-The saved Markdown file is the source of truth for the whole review, including diagrams
-and comment drafts. Use the Hive Drive tools to display that same content in a named
-review canvas, then call `open_canvas` with its name explicitly so Hive selects this
-review rather than an older canvas.
+The saved Markdown file stays the source of truth. ktrlr shows a review on the
+session's diff pane: the summary and description on its Overview page, and each
+comment as a card under its rows. Put the review there with `ktrl review put`:
 
-- Discover the available `mcp__hive_drive__put_blocks` and `open_canvas` tool schemas.
-  Choose the session from the current UI context, not merely from the presence of an
-  environment variable. For a Hive Code session, use the original workspace's absolute
-  working directory, even when `HIVE_AGENT_SESSION` is set; an inherited value can point
-  to a different chat. Do not use a temporary review checkout's path. Use
-  `HIVE_AGENT_SESSION` only when running in a Hive chat. Keep the same session value
-  for both `put_blocks` and `open_canvas`.
-- Before writing canvas blocks, confirm that the chosen session identifies the
-  current Code workspace or chat using the session rules above. If the destination
-  is uncertain, stop before writing and immediately notify the user that the review
-  could not be displayed because its canvas destination could not be established.
-  Explain what is unresolved, link the saved review, and ask for any missing context
-  needed to resolve the destination. Do not silently skip the canvas step or report
-  the review workflow as complete.
-- Read the finished review file and mirror its body into ordered Markdown blocks with
-  stable IDs, preserving the section order and standalone fenced Mermaid diagrams.
-  Name the canvas from the review slug/date and identify the source file in its content.
-  Do not write a separate abbreviated walkthrough that can diverge from the review.
-- When revising the review, update the file first and refresh its canvas blocks,
-  removing obsolete blocks if necessary. Keep the proposed comments in both views
-  consistent with what the user is approving.
-- If Hive tools or a session pane are unavailable, still save and link the completed
-  review and state that it could not be opened. Do not claim the canvas is visible:
-  `open_canvas` confirms only that the UI open was requested.
+- **Session:** the ktrlr session whose checkout holds the reviewed branch. Inside
+  that session `ktrl` finds it from `KTRLR_SESSION`; otherwise pass `--session <id>`
+  (`ktrl session list` shows each session's `path` and `branch`). The review is of
+  the session's branch against its base, so a temporary review checkout is never the
+  session.
+- **Content:** `summary` is the TL;DR ending with the verdict (at most 8000
+  characters). `description` is the design walkthrough with its Mermaid diagrams
+  (at most 16000 characters; link the saved file for anything longer). Each finding
+  with a location becomes a comment: `path`, `start_line`, `end_line`, `start_side`
+  (`additions` for new code, `deletions` for removed code), `severity` (`issue` for
+  bugs and gaps, `note` for observations) and `text` with the finding and its fix.
+  Findings without a line are `kind: file` or `kind: review` comments.
+- Write the JSON to a file and run `ktrl review put --session <id> --input <file>`.
+  Each put adds a review that supersedes the last, so put the whole review once, and
+  again after revising the file.
+- Show it with `ktrlr do diff.open --session <id>`. The person's replies to the
+  comments come back to the agent through the pane's Send button.
+- If no ktrlr session holds the branch, or `ktrl` is unavailable, open the saved file
+  in ktrlr's Drive reader instead (`ktrlr do link.open --url
+  "ktrlr://file/local$(realpath <review file>)"`) and say the diff view was skipped
+  and why. Do not claim the review is visible unless the command succeeded.
 
 ## Step 8 — Post to GitHub (`github` destination)
 
-Skip this step for the `hive` and `file` destinations.
+Skip this step for the `ktrlr` and `file` destinations.
 
 The saved file keeps the full walkthrough for the user; the author does not need it.
 The GitHub review carries only what the author should act on:

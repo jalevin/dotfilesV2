@@ -1,12 +1,12 @@
 ---
 name: dev-review-batch
 description: >
-  Review a queue of other people's PRs with dev-review, tracked in Honeycomb (hive hc)
+  Review a queue of other people's PRs with dev-review, tracked in ktrl tasks
   so the batch can span sessions. Resolves the PRs from URLs, an author, a label, or a
   search; applies one shared bar; drafts a GitHub review per PR; collects approval per
   PR from a summary table; posts only approved text; reports patterns that repeat
   across PRs; and re-reviews only what changed when an author pushes. Reviews run
-  one at a time in this session, or in parallel Hive worker sessions through
+  one at a time in this session, or in parallel ktrlr worker sessions through
   dev-orchestrate. Use when the user needs to review several PRs, a teammate's
   backlog, or "a bunch of PRs".
 argument-hint: "[PR URLs | --author <login> | --label <label> | --search <query>] [--to github|file] [--workers N]"
@@ -16,29 +16,30 @@ argument-hint: "[PR URLs | --author <login> | --label <label> | --search <query>
 
 Work through a queue of PRs without lowering the bar or losing track. Each PR gets a
 full `/dev-review`; this skill owns the queue, the shared bar, batch approval, and
-follow-up. Honeycomb carries the state, so a long queue can continue in a fresh
+follow-up. ktrl tasks carry the state, so a long queue can continue in a fresh
 session.
 
 Two modes, chosen in Step 4:
 
-- **Sequential** (default for up to about 5 PRs, or when Hive is not running): this
+- **Sequential** (default for up to about 5 PRs, or when ktrlr is not running): this
   session reviews one PR at a time. `dev-review` already runs its reviewers in
   parallel, and sub-agents do not nest, so PRs cannot also run in parallel here.
 - **Parallel** (`--workers N`, or more than about 5 PRs): `/dev-orchestrate` runs one
-  Hive worker session per PR. Each worker is a top-level session, so its
+  ktrlr worker session per PR. Each worker is a top-level session, so its
   `dev-review` keeps its own sub-agents and a fresh context.
 
-Run it from a checkout of the repository the PRs target. Honeycomb items are scoped
-to the repository of the working directory, and reviews use worktrees of it. For PRs
-across several repositories, run one batch per repository.
+Run it from a checkout of the repository the PRs target, and set `REPO` to its
+`owner/repo`. ktrl tasks cover every repository, so give `--repo "$REPO"` to every
+list and `"repo"` to the epic. For PRs across several repositories, run one batch per
+repository.
 
-`.hive` must be a symlink. If it is missing, run `hive ctx init` -- never `mkdir`.
+`.hive` must be a symlink to the repo's ktrlr Drive project. If it is missing, run `ktrl drive init` -- never `mkdir`.
 
 ## Step 1 — Resolve the queue
 
-Resume before creating anything. If `hive hc list` (open items only) shows an open epic titled
+Resume before creating anything. If `ktrl task list --repo "$REPO"` (open items only) shows an open epic titled
 `Review batch: ...` for this scope, continue it from Step 4. In parallel mode,
-`hive session list --tags <epic-id> --json` shows which workers are still running;
+`ktrl session list --tags <epic-id>` shows which workers are still running;
 an `in_progress` task whose worker is gone and has no `drafted` comment goes back to
 `open`.
 
@@ -57,18 +58,19 @@ whether it is stacked on another PR in the queue. Order stacked PRs bottom-up, s
 parent is reviewed before its children; otherwise order oldest first. Confirm the
 scope with the user before reviewing.
 
-## Step 2 — Track in Honeycomb
+## Step 2 — Track in ktrl tasks
 
 Create one epic with a task per PR:
 
 ```bash
-hive hc create --input - <<'JSON'
+ktrl task create --input - <<'JSON'
 {
   "title": "Review batch: <scope> (<YYYY-MM-DD>)",
   "type": "epic",
+  "repo": "<owner/repo>",
   "desc": "<scope and query>; brief at .hive/reviews/<brief file>",
   "children": [
-    { "title": "PR #<n>: <title>", "type": "task", "desc": "<url>" }
+    { "title": "PR #<n>: <title>", "desc": "<url>" }
   ]
 }
 JSON
@@ -83,7 +85,7 @@ Status meanings for each PR task:
 | `done` | review posted, or the user chose not to post |
 | `cancelled` | skipped: closed, merged, or out of scope |
 
-Record each step with `hive hc comment create <task-id> "<note>"`: the reviewed head SHA, the
+Record each step with `ktrl task comment <task-id> "<note>"`: the reviewed head SHA, the
 verdict, the review file path, and after posting, the review URL. The reviewed SHA is
 what makes Step 7 possible.
 
@@ -136,12 +138,12 @@ session.
 
 ### Sequential mode
 
-For each task from `hive hc next <epic-id> --assign`:
+For each task from `ktrl task next <epic-id> --assign`:
 
 1. Run `/dev-review <url> --to github`, giving it the batch brief as extra context.
    Stop at the drafts: do not post during this step.
 2. Comment `drafted` on the task, with the head SHA, verdict, finding counts, and
-   review file path. `hc next --assign` already set it to `in_progress`.
+   review file path. `task next --assign` already set it to `in_progress`.
 3. Keep only a one-line summary of the PR in this conversation. The full review lives
    in its file.
 

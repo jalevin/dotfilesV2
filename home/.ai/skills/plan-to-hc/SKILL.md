@@ -1,15 +1,15 @@
 ---
 name: plan-to-hc
 description: >
-  Create a hive hc epic from the current plan file, inserting the ENTIRE PLAN TEXT
+  Create a ktrl task epic from the current plan file, inserting the ENTIRE PLAN TEXT
   into the epic and creating subtasks to track all work items.
-allowed-tools: "Read,Bash(hive hc:*),Bash(echo:*),Bash(pbcopy:*),Bash(cat:*)"
+allowed-tools: "Read,Bash(ktrl task:*),Bash(gh repo view:*),Bash(echo:*),Bash(pbcopy:*),Bash(cat:*)"
 disable-model-invocation: true
 ---
 
-# Plan to Hive HC
+# Plan to ktrl tasks
 
-Converts a Claude Code plan file into a hive hc epic with subtasks.
+Converts a Claude Code plan file into a ktrl task epic with subtasks.
 
 ## Instructions
 
@@ -19,18 +19,21 @@ When this command is invoked:
 
 2. **Extract the plan content**: Get the ENTIRE TEXT of the plan
 
-3. **Create a hive hc epic with subtasks**: Use the **bulk JSON stdin format** to create the epic and all subtasks in a single command. This avoids shell escaping issues with `--desc`.
+3. **Create a ktrl task epic with subtasks**: Use the **bulk JSON stdin format** to create the epic and all subtasks in a single command. This avoids shell escaping issues with `--desc`.
 
-   Build a JSON object and pipe it to `hive hc create`:
+   Build a JSON object and pipe it to `ktrl task create`. Set `repo` to the
+   current repository (`gh repo view --json nameWithOwner --jq .nameWithOwner`):
+   tasks live on the ktrl daemon, not in the repo, so `repo` scopes them.
    ```bash
-   cat <<'JSONEOF' | hive hc create --input -
+   cat <<'JSONEOF' | ktrl task create --input -
    {
      "title": "Epic title here",
      "type": "epic",
+     "repo": "owner/repo",
      "desc": "Full plan text here (escaped for JSON)",
      "children": [
-       {"title": "Step 1: ...", "type": "task"},
-       {"title": "Step 2: ...", "type": "task", "desc": "details"}
+       {"ref": "s1", "title": "Step 1: ..."},
+       {"ref": "s2", "title": "Step 2: ...", "desc": "details", "blockers": ["s1"]}
      ]
    }
    JSONEOF
@@ -51,4 +54,5 @@ When this command is invoked:
 - The epic description must contain the COMPLETE plan text
 - Subtasks should capture all trackable work items from the plan
 - Escape the plan text properly for JSON (newlines as `\n`, quotes as `\"`)
-- Preserve any dependencies or sequential ordering from the plan
+- Preserve dependencies or sequential ordering from the plan with `ref` and
+  `blockers` (a child's `blockers` lists the refs that must finish first)
