@@ -237,7 +237,7 @@ checkout of the PR's repository; the others run anywhere.
    - **Fails gate 2 or 3, or CI failing for a reason the PR may cause:** append
      `<pr> <reviewed-sha>` to `deferred.txt` and hand it off.
 3. Record each result where the work is tracked, for example a comment on the
-   PR's hc task: the reviewed SHA, the head SHA, what you compared, the
+   PR's ktrl task (`ktrl task`): the reviewed SHA, the head SHA, what you compared, the
    hunk-to-recommendation mapping if there was one, and whether you posted.
 4. In loop mode, repeat every 10 minutes. Keep each command under the tool
    timeout: wrap each sweep in `timeout 240` and poll at most about 50 minutes

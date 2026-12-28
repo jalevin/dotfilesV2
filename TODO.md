@@ -250,8 +250,9 @@ machine config lives in iCloud".
       `APPLY=1 mise run icloud-config-migrate` there too, to rewrite its local
       Codex and Claude paths and relink.
       Dropped 2026-12-21: Hive removed (see "Move from Hive to ktrlr").
-- [ ] Delete `~/.local/state/icloud-config-migrate/` (backups of the files the
+- [x] Delete `~/.local/state/icloud-config-migrate/` (backups of the files the
       migration rewrote) on each machine once it is verified.
+      Dropped 2026-12-28: the migration never ran, so there are no backups.
 - [x] Fix the old iCloud paths in Hive's databases after the move.
       Dropped 2026-12-21: Hive removed (see "Move from Hive to ktrlr"). Before it,
       `~/.local/share/hive/hive.db` held 2 references (a session working
