@@ -191,9 +191,10 @@ config key paths. `grafana.json` and `personal.json` supply machine overrides,
 selected by the stamped `MISE_ENV`. These source files contain no credentials.
 
 `mise run agent-settings` merges them into real `~/.claude/settings.json` and
-`~/.codex/config.toml` files. These two destinations are deliberately not
-symlinked: Codex writes worktree trust and app settings, and both tools can
-change their own preferences. The task preserves unmanaged keys and backs up
+`~/.codex/config.toml` files, and converges Claude's user-scope MCP servers in
+`~/.claude.json`. These destinations are deliberately not symlinked: Codex
+writes worktree trust and app settings, and both tools can change their own
+preferences. The task preserves unmanaged keys and backs up
 existing files under each tool's `dotfiles-backups/` directory before changes.
 It uses Codex's native `config/batchWrite` API with a version check, rather than
 parsing or rewriting TOML itself. It makes no model calls.

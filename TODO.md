@@ -326,7 +326,8 @@ and `config/plugins/personal/`.
       manifests no longer name Hive, so remove its leftovers by hand: the
       `hive@hive` and `hive-hooks@hive` plugins and `hive` marketplace in
       `~/.claude/settings.json`, `mcp_servers.hive-desktop`/`hive-drive` in
-      `~/.codex/config.toml`, `pi mcp remove hive-desktop` and `hive-drive`,
+      `~/.codex/config.toml`, `claude mcp remove --scope user hive-desktop` and
+      `hive-drive` (added by 4a307ee), `pi mcp remove hive-desktop` and `hive-drive`,
       and Codex trust entries for deleted Hive folders. Copy that machine's
       `~/.local/share/hive/context/` into ktrlr Drive, then remove Hive.app,
       `~/Library/LaunchAgents/com.colonyops.hive.daemon.plist`,
