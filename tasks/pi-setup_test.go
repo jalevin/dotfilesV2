@@ -88,3 +88,28 @@ func TestSetAgentOverridesCreatesMissingSettings(t *testing.T) {
 		t.Fatalf("reviewer not pinned: %v", reviewer)
 	}
 }
+
+// The shared manifest may list no MCP servers while a machine overlay adds
+// some; the merge must create the map instead of panicking.
+func TestLoadSetupOverlayAddsServersWhenSharedHasNone(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "home/.pi"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, body string) {
+		if err := os.WriteFile(filepath.Join(dir, "home/.pi", name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("setup.json", `{"packages": []}`)
+	write("setup.grafana.json", `{"mcpServers": {"airbud": {"url": "https://example.test/mcp", "exposure": "codemode"}}}`)
+	t.Chdir(dir)
+	t.Setenv("MISE_ENV", "grafana")
+	setup, err := loadSetup()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if setup.Servers["airbud"] == nil {
+		t.Fatalf("overlay server missing: %+v", setup.Servers)
+	}
+}

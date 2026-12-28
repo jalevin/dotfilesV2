@@ -222,9 +222,6 @@ expects a normal main checkout when sharing trust across worktrees, so
 per-worktree trust entries are expected here. The setup task never prunes or
 broadens trust.
 
-Retired entries stay in the manifests as `null` (the Hive plugin and MCP
-servers, for example) so every machine removes them on its next converge.
-
 Validate the migration and machine switching with
 `python3 -m unittest discover -s tasks -p 'agent_settings_test.py'`. The tests use
 the installed Codex app-server in temporary homes, without model calls.

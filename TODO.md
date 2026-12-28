@@ -318,17 +318,19 @@ and `config/plugins/personal/`.
       `ktrl review put` on the session's diff. graveyard's inventory reads
       ktrlr sessions.
 - [x] Remove Hive from this repo: mise pin, `hive-agent`, `hv` alias, tmux
-      binding, Hive Desktop installer, `icloud-config-migrate`, docs. The Hive
-      plugin and MCP servers stay in the settings manifests as `null`.
+      binding, Hive Desktop installer, `icloud-config-migrate`, docs, and the
+      Hive plugin and MCP servers from the settings manifests.
 - [ ] Personal machine: create `config/personal/ktrlr/` (daemon.json etc.),
-      then `mise run icloud-config-link`, `agent-settings` and `pi-setup` (the
-      `null` entries remove Hive's plugin and MCP servers). Copy that machine's
+      then `mise run icloud-config-link`, `agent-settings` and `pi-setup`. The
+      manifests no longer name Hive, so remove its leftovers by hand: the
+      `hive@hive` and `hive-hooks@hive` plugins and `hive` marketplace in
+      `~/.claude/settings.json`, `mcp_servers.hive-desktop`/`hive-drive` in
+      `~/.codex/config.toml`, `pi mcp remove hive-desktop` and `hive-drive`,
+      and Codex trust entries for deleted Hive folders. Copy that machine's
       `~/.local/share/hive/context/` into ktrlr Drive, then remove Hive.app,
       `~/Library/LaunchAgents/com.colonyops.hive.daemon.plist`,
       `~/.local/share/hive*`, `~/.cache/hive`, `~/.config/hive` and
       `~/.config/hive.pre-icloud`.
-- [ ] Drop the `null` Hive entries from `home/.ai/settings/shared.json` and
-      `home/.pi/setup.json` once both machines have converged.
 - [x] Try `dev-orchestrate` with `dev-review-batch` on a two-PR batch under
       ktrlr (Jeff ran it, 2026-12-21): workers start from `ktrl session create --input`, report through
       task comments, and `ktrl session wait` wakes the coordinator.

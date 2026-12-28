@@ -97,8 +97,6 @@ other machine's servers. Servers you add by hand are left alone.
 All use `codemode` exposure: tools are called from codemode scripts instead of
 being declared to the model. Each server's `description` is what tells the model
 the server exists — Pi lists it in the system prompt — so keep it specific.
-The retired Hive servers stay in the manifest as `null`, so setup removes them
-on every machine.
 
 ## Questions, Plannotator, and handoffs
 

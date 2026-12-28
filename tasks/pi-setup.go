@@ -152,6 +152,9 @@ func loadSetup() (piSetup, error) {
 	}
 	setup.Packages = append(setup.Packages, overlay.Packages...)
 	for name, server := range overlay.Servers {
+		if setup.Servers == nil {
+			setup.Servers = map[string]*mcpServer{}
+		}
 		setup.Servers[name] = server
 	}
 	for agent, fields := range overlay.AgentOverrides {

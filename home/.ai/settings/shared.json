@@ -122,12 +122,9 @@
     "enabledPlugins": {
       "typescript-lsp@claude-plugins-official": true,
       "gopls-lsp@claude-plugins-official": true,
-      "hive@hive": null,
-      "hive-hooks@hive": null,
       "plannotator@plannotator": true
     },
     "extraKnownMarketplaces": {
-      "hive": null,
       "plannotator": {
         "source": {
           "source": "github",
@@ -150,8 +147,6 @@
       "git-branch",
       "estimated-thread-cost"
     ],
-    "tui.effects.shimmer": false,
-    "mcp_servers.hive-desktop": null,
-    "mcp_servers.hive-drive": null
+    "tui.effects.shimmer": false
   }
 }
