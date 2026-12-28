@@ -135,9 +135,6 @@ alias gm="git commit"
 alias gdiff="git --no-pager diff"
 
 # tmux
-hv() {
-  tmux new-session -As hive hive
-}
 alias t='tmux new-session -As $(basename $PWD)'
 
 # agents

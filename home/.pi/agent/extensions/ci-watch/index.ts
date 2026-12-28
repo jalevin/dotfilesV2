@@ -74,19 +74,19 @@ export default function (pi: ExtensionAPI) {
         const blocker = await fixBlocker(run, initial);
         if (blocker) {
           const choice = ctx.hasUI ? await ctx.ui.select(blocker, [
-            "Switch to the PR branch here", "Create an isolated Hive session", "Watch only", "Cancel",
+            "Switch to the PR branch here", "Create an isolated ktrlr session", "Watch only", "Cancel",
           ]) : undefined;
           if (requestEpoch !== epoch) return;
           if (choice === "Watch only") mode = "watch";
-          else if (choice === "Create an isolated Hive session") {
-            if (!ctx.isIdle() || ctx.hasPendingMessages()) throw new Error("Wait until Pi is idle before creating a Hive session.");
-            pi.sendUserMessage(`Create an isolated Hive code session for ${target.url}, using the Hive CLI and its help. Do not disturb local changes in this checkout. Prepare the PR head branch and its upstream in the new checkout, then tell me how to open it and run /ci-fix there. Do not start repairs or post GitHub comments in this session.`);
+          else if (choice === "Create an isolated ktrlr session") {
+            if (!ctx.isIdle() || ctx.hasPendingMessages()) throw new Error("Wait until Pi is idle before creating a ktrlr session.");
+            pi.sendUserMessage(`Create an isolated ktrlr code session for ${target.url} with \`ktrl session create --remote <repo> --branch <PR head branch> --no-agent\` (see \`ktrl session create --help\`). Do not disturb local changes in this checkout. Prepare the PR head branch and its upstream in the new checkout, then tell me how to open it and run /ci-fix there. Do not start repairs or post GitHub comments in this session.`);
             return;
           } else if (choice === "Switch to the PR branch here") {
             if (!ctx.isIdle() || ctx.hasPendingMessages()) throw new Error("Wait until Pi is idle before switching branches.");
-            if (await run("git", ["status", "--porcelain"])) throw new Error("Commit or stash local changes before switching branches, or use an isolated Hive session.");
+            if (await run("git", ["status", "--porcelain"])) throw new Error("Commit or stash local changes before switching branches, or use an isolated ktrlr session.");
             const localRepo = (await json<{ nameWithOwner: string }>(run, ["repo", "view", "--json", "nameWithOwner"])).nameWithOwner;
-            if (![target.repo.toLowerCase(), initial.headRepo.toLowerCase()].includes(localRepo.toLowerCase())) throw new Error("This checkout belongs to a different repository. Use an isolated Hive session.");
+            if (![target.repo.toLowerCase(), initial.headRepo.toLowerCase()].includes(localRepo.toLowerCase())) throw new Error("This checkout belongs to a different repository. Use an isolated ktrlr session.");
             if (requestEpoch !== epoch) return;
             await run("gh", ["pr", "checkout", target.url]);
             initial = await snapshot(run, target, viewer);

@@ -210,8 +210,9 @@ check (`icloud-check`); the old `first-run` task is gone.
 - [ ] Work machine: `dotsync`, then `mise run casks-prune` and
       `APPLY=1 mise run casks-prune` to remove DBeaver (dropped from the
       declared set). `apply` also installs Tailscale and Jump Desktop there.
-- [ ] Personal machine: delete `~/.config/hive.pre-icloud` once Hive Desktop
+- [x] Personal machine: delete `~/.config/hive.pre-icloud` once Hive Desktop
       has been reopened and verified against the iCloud copy.
+      Dropped 2026-12-21: Hive removed (see "Move from Hive to ktrlr").
 - [ ] Personal machine: import `iCloud Drive/jump/JumpDesktopServers.jdz` into
       Jump Desktop; set `model` in `~/.claude/settings.local.json`.
 - [x] hive orchestrator workspace adapted from Hayden's (2026-09-30) and synced
@@ -220,11 +221,13 @@ check (`icloud-check`); the old `first-run` task is gone.
       its `PORTABILITY.md` lists every Hayden-specific assumption found and what
       is still open. Dependencies added here: the workflow skills and agents it
       drives sessions with, plus `mi` and `uv` in the global mise config.
-- [ ] Work machine: after `dotsync`, `mise trust` the orchestrator workspace's
+- [x] Work machine: after `dotsync`, `mise trust` the orchestrator workspace's
       `mise.toml` (`~/.config/hive/desktop/workspaces/orchestrator/`), or
       `mi peek` refuses to run there.
-- [ ] iCloud `config/{grafana,personal}/hive/config.yaml` header comment still
+      Dropped 2026-12-21: Hive removed (see "Move from Hive to ktrlr").
+- [x] iCloud `config/{grafana,personal}/hive/config.yaml` header comment still
       points at the retired `machines/<env>/hive-config.yaml` paths.
+      Dropped 2026-12-21: Hive removed (see "Move from Hive to ktrlr").
 
 ## iCloud config folder
 
@@ -237,17 +240,20 @@ machine config lives in iCloud".
 - [x] Add `[tasks.icloud-config-link]` (replaces `hive-link`) and
       `[tasks.icloud-config-migrate]`.
 - [x] Move dev-reapprove's allowlists to `config/<env>/dev-reapprove/`.
-- [ ] Work machine: stop Hive Desktop, its `agentws-*` tmux sessions and any
+- [x] Work machine: stop Hive Desktop, its `agentws-*` tmux sessions and any
       Codex process working in a hive workspace, then
       `APPLY=1 mise run icloud-config-migrate`. Reopen Hive and check that
       sessions, flows and workspaces load; recreate any session that fails to
       open from an old workspace path.
-- [ ] Personal machine: after iCloud syncs the move,
+      Dropped 2026-12-21: Hive removed (see "Move from Hive to ktrlr").
+- [x] Personal machine: after iCloud syncs the move,
       `APPLY=1 mise run icloud-config-migrate` there too, to rewrite its local
       Codex and Claude paths and relink.
+      Dropped 2026-12-21: Hive removed (see "Move from Hive to ktrlr").
 - [ ] Delete `~/.local/state/icloud-config-migrate/` (backups of the files the
       migration rewrote) on each machine once it is verified.
-- [ ] Fix the old iCloud paths in Hive's databases after the move. Before it,
+- [x] Fix the old iCloud paths in Hive's databases after the move.
+      Dropped 2026-12-21: Hive removed (see "Move from Hive to ktrlr"). Before it,
       `~/.local/share/hive/hive.db` held 2 references (a session working
       directory under `workspaces/ai-knowledge-sharing`) and
       `~/.local/share/hive/desktop/desktop-pipeline.db` held 31 (flow file
@@ -283,13 +289,52 @@ dev-babysit`, plus `dev-stack` for starting the next stacked branch.
       orchestrator workspace's Claude Code cron monitoring pass.
 - [x] Move the orchestrator's pane helper into `home/.local/bin/hive-agent`
       (`peek` and `send` only; Honeycomb and session tags replace its watchlist).
-- [ ] Try `dev-orchestrate` with `dev-review-batch` on a two-PR batch. Check that
+- [x] Try `dev-orchestrate` with `dev-review-batch` on a two-PR batch. Check that
       `hive batch` hands the prompt to pi, workers claim and report, and the
       first GitHub review posts with correctly anchored inline comments.
-- [ ] Teach `hive-agent peek` pi's busy and idle markers once a pi worker pane is
+      Dropped 2026-12-21: Hive removed (see "Move from Hive to ktrlr").
+- [x] Teach `hive-agent peek` pi's busy and idle markers once a pi worker pane is
       available to sample; today its state detection only matches Claude Code.
-- [ ] Retire the iCloud orchestrator workspace (both machines) after
+      Dropped 2026-12-21: Hive removed (see "Move from Hive to ktrlr").
+- [x] Retire the iCloud orchestrator workspace (both machines) after
       `dev-orchestrate` has been used for real.
+      Dropped 2026-12-21: Hive removed (see "Move from Hive to ktrlr").
+
+## Move from Hive to ktrlr
+
+Hive (CLI, Hive Desktop, daemon) is replaced by ktrlr. On the work machine
+(2026-12-21): its sessions were moved or recycled, its worktrees deleted, its
+`.hive` context copied into ktrlr Drive (`~/.local/share/ktrlr/drive/`), its
+iCloud config archived at `iCloud Drive/archive/hive-2026-12-21/`, and the app,
+CLI, daemon and data removed. ktrlr config lives in iCloud `config/<env>/ktrlr/`
+and `config/plugins/personal/`.
+
+- [x] Port the Hive config to ktrlr: agents, rules, agent workspaces, settings.
+- [x] Link ktrlr's config files from iCloud in `icloud-config-link`.
+- [x] Move the skills to ktrl: `hive hc` → `ktrl task`, `hive batch` →
+      `ktrl session create --input`, `hive msg`/`hive-agent` → `ktrl session
+      wait|read|send`, `hive todo` → `ktrl notification raise`, `hive ctx init`
+      → `ktrl drive init` (same `.hive` link name), dev-review's Hive canvas →
+      `ktrl review put` on the session's diff. graveyard's inventory reads
+      ktrlr sessions.
+- [x] Remove Hive from this repo: mise pin, `hive-agent`, `hv` alias, tmux
+      binding, Hive Desktop installer, `icloud-config-migrate`, docs. The Hive
+      plugin and MCP servers stay in the settings manifests as `null`.
+- [ ] Personal machine: create `config/personal/ktrlr/` (daemon.json etc.),
+      then `mise run icloud-config-link`, `agent-settings` and `pi-setup` (the
+      `null` entries remove Hive's plugin and MCP servers). Copy that machine's
+      `~/.local/share/hive/context/` into ktrlr Drive, then remove Hive.app,
+      `~/Library/LaunchAgents/com.colonyops.hive.daemon.plist`,
+      `~/.local/share/hive*`, `~/.cache/hive`, `~/.config/hive` and
+      `~/.config/hive.pre-icloud`.
+- [ ] Drop the `null` Hive entries from `home/.ai/settings/shared.json` and
+      `home/.pi/setup.json` once both machines have converged.
+- [x] Try `dev-orchestrate` with `dev-review-batch` on a two-PR batch under
+      ktrlr (Jeff ran it, 2026-12-21): workers start from `ktrl session create --input`, report through
+      task comments, and `ktrl session wait` wakes the coordinator.
+- [x] Prune Codex trust entries for deleted Hive folders: 62 removed through
+      Codex's `config/batchWrite` (2026-12-21). The settings task never prunes
+      trust on its own; the personal machine has its own to prune.
 
 ## Open
 

@@ -77,16 +77,12 @@ min_version = "2026.10.21"
 # actually gets committed (mise.lock yes; miserc.toml and locks/ no).
 "~/.config/mise" = "home/.config/mise"
 
-# No hive entries on purpose — its configs live in iCloud, not this repo. See
-# [tasks.icloud-config-link].
-
 # ~/.local/bin holds plenty we don't manage, so each binary is listed
 # explicitly rather than linking the directory. The `tg` wrapper links
 # straight out of `telegram/` — the Go source, docs, and bot assets stay there
 # as one package, and only the wrapper reaches PATH.
 "~/.local/bin/find-env" = "home/.local/bin/find-env"
 "~/.local/bin/heic2jpeg" = "home/.local/bin/heic2jpeg"
-"~/.local/bin/hive-agent" = "home/.local/bin/hive-agent"
 "~/.local/bin/tg" = "telegram/tg"
 
 # ---------------------------------------------------------
@@ -512,23 +508,14 @@ echo "linked ~/go -> ~/projects/go"
 """
 
 [tasks.icloud-config-link]
-# Private, machine-specific config (hive's, dev-reapprove's allowlist, and
+# Private, machine-specific config (ktrlr's, dev-reapprove's allowlist, and
 # anything else that must not land in this public repo) lives in iCloud Drive
 # under config/<env>/, one folder per machine profile, so iCloud never merges a
 # file written by two machines. This links ~/.config/machine to that folder and
-# ~/.config/hive to its hive/ subfolder. Both the hive CLI and Hive Desktop read
-# ~/.config/hive by default, so no HIVE_CONFIG plumbing is needed; that matters
-# for the app, which launches from the Dock and never sees a .zshrc export.
+# ktrlr's config files from its ktrlr/ subfolder.
 # Details and failure behavior: tasks/icloud-config-link.sh.
-description = "Link ~/.config/machine and ~/.config/hive to this machine's iCloud config"
+description = "Link ~/.config/machine and ktrlr's config files to this machine's iCloud config"
 run = "bash tasks/icloud-config-link.sh"
-
-[tasks.icloud-config-migrate]
-# One-time move from iCloud hive/<env>/ to config/<env>/hive/. Dry run unless
-# APPLY=1. Run it on each machine: the first moves the folders, and each
-# rewrites its own local absolute paths and relinks. See the script header.
-description = "Move hive's iCloud config into config/<env>/hive (APPLY=1 to act)"
-run = "bash tasks/icloud-config-migrate.sh"
 
 [tasks.codex-skills]
 description = "Link tracked skills into Codex (CHECK=1 to report only)"
@@ -539,7 +526,7 @@ description = "Link tracked skills into Pi (CHECK=1 to report only)"
 run = "bash tasks/link-agent-skills.sh pi"
 
 [tasks.pi-setup]
-description = "Converge Pi packages and Hive MCP, preserving local preferences"
+description = "Converge Pi packages and MCP servers, preserving local preferences"
 depends = ["pi-skills"]
 wait_for = ["install-scripts"]
 run = "mise exec -- go run tasks/pi-setup.go"
@@ -559,7 +546,7 @@ description = "Install/refresh the svx menu bar LaunchAgent"
 run = "svx bar --install"
 
 [tasks.icloud-check]
-# Fails hard: private machine config (config/<env>/, including hive's) and Jump
+# Fails hard: private machine config (config/<env>/, including ktrlr's) and Jump
 # Desktop are read from iCloud Drive, so a machine without it converges into a
 # half-working state. This checks iCloud
 # Drive only, not Desktop & Documents sync — nothing here depends on that, and
@@ -583,10 +570,9 @@ description = "Run install scripts for tools not managed by Homebrew"
 run = "./tasks/install-scripts.sh"
 
 [tasks.bump]
-description = "Update Claude Code and Hive to latest (plannotator is pinned in [tools])"
+description = "Update Claude Code to latest (plannotator is pinned in [tools])"
 run = """
 ./install/scripts/claude-code.sh
-./install/scripts/hive.sh
 """
 
 [tasks.update]

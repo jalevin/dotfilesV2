@@ -18,7 +18,6 @@
 | Key | Action |
 |-----|--------|
 | `prefix 1-9` | Switch to session by position |
-| `prefix l` | Switch to `hive` session |
 | `prefix $` | Rename session |
 | `prefix s` | List/choose sessions |
 
@@ -47,58 +46,6 @@
 | `opt+d` | Delete word forwards |
 | `ctrl+u` | Delete entire line |
 | `ctrl+k` | Delete from cursor to end of line |
-
----
-
-## Hive TUI
-
-### Hard-coded (all views)
-| Key | Action |
-|-----|--------|
-| `:` | Command palette |
-| `tab` | Switch views |
-| `q` | Quit |
-
-### Sessions View
-| Key | Action |
-|-----|--------|
-| `enter` | Open/attach tmux session |
-| `n` | New session |
-| `r` | Recycle session |
-| `d` | Delete session |
-| `R` | Rename session |
-| `ctrl+d` | Kill tmux session |
-| `A` | Send Accept (SendAccept) |
-| `p` | Popup tmux session |
-| `S` | Start tmux session in background |
-| `J` | Jump to next active session |
-| `K` | Jump to prev active session |
-| `t` | Open todo panel |
-| `v` | Toggle preview sidebar |
-| `g` | Refresh git statuses |
-| `ctrl+g` | Set session group |
-
-### Tasks View
-| Key | Action |
-|-----|--------|
-| `r` | Refresh |
-| `f` | Cycle status filter |
-| `y` | Copy task ID |
-| `v` | Toggle preview |
-| `s` | Select repo scope |
-| `space` | Expand/collapse |
-| `enter` / `l` | Open detail |
-| `h` / `esc` | Back to tree |
-
-### Palette-only commands (no default binding)
-| Command | Description |
-|---------|-------------|
-| `FilterAll` | Show all sessions |
-| `FilterActive` | Show sessions with active agents |
-| `FilterApproval` | Show sessions needing approval |
-| `FilterReady` | Show sessions with idle agents |
-| `GroupToggle` | Toggle repo/group tree view |
-| `SendBatch` | Send message to multiple agents |
 
 ---
 
@@ -164,7 +111,6 @@
 ### Tmux
 | Alias | Command |
 |-------|---------|
-| `hv` | Open/attach `hive` tmux session running `hive` |
 | `t` | New tmux session named after current directory |
 
 ### Kubernetes
@@ -205,22 +151,21 @@ Skills are invoked with `/skill-name` in Claude Code.
 | Skill | Description |
 |-------|-------------|
 | `/daily-prep` | Generate morning brief: open PRs, review queue, carryover tasks, yesterday summary. Writes to Obsidian daily note. |
-| `/obsidian` | Save a document (research, plan, design doc) to `.hive/` context directory, which is symlinked into Obsidian. |
+| `/obsidian` | Save a document (research, plan, design doc) to the `.hive/` context directory, the repo's ktrlr Drive project. |
 | `/summarize <url>` | Fetch and summarize a web article. |
 
 ### Daily Prep Workflow
 
-1. Open Claude Code (or run from hive session)
+1. Open Claude Code (or a ktrlr session)
 2. Run `/daily-prep`
 3. Claude gathers GitHub data (open PRs, reviews, merged PRs) from deployment_tools, bench, and recipinned
 4. Creates/updates today's daily note in Obsidian at `Daily/YYYY-MM-DD - ddd.md`
 5. Carries over incomplete tasks from yesterday
 
-### Obsidian + Hive Integration
+### `.hive/` and ktrlr Drive
 
-- `.hive/` in each repo is a symlink into the Obsidian vault (created by `hive ctx init`)
-- Documents saved via `/obsidian` skill appear in Obsidian automatically
-- Hive todos have an "obsidian" action to open items directly in Obsidian
+- `.hive/` in each repo is a symlink to its ktrlr Drive project (created by `ktrl drive init`)
+- Documents saved via the `/obsidian` skill show in ktrlr's Drive page and reader, not in the Obsidian vault
 
 ---
 

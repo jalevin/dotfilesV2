@@ -1,4 +1,4 @@
-// Adapted from hayden-dotfiles; native dialogs also support Hive RPC clients.
+// Adapted from hayden-dotfiles; native dialogs also support RPC clients.
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import {
   Key,

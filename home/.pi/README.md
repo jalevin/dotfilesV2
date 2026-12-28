@@ -68,7 +68,7 @@ subagents for parent/child questions through `contact_supervisor`. Start or relo
 Pi after installation. Use `/alias api-worker` to name a session, then `/intercom`
 or Alt+M to choose another connected session and send it a message. Both sessions
 must have the extension loaded. The broker starts automatically; its state stays
-local under `~/.pi/agent/intercom/`, outside the repo. Hive still manages sessions.
+local under `~/.pi/agent/intercom/`, outside the repo. ktrlr manages sessions.
 
 For a parallel review, ask Pi to use the bundled `reviewer` for implementation
 bugs and tests and `oracle` for the approach and design. Give each agent the exact
@@ -89,8 +89,6 @@ other machine's servers. Servers you add by hand are left alone.
 
 | Server | Machines | Notes |
 | --- | --- | --- |
-| `hive-drive` | both | Hive canvases, documents, and layout (`127.0.0.1:50505/mcp/drive`) |
-| `hive-desktop` | both | Hive sessions, workspaces, inbox, actions, and schedules (`127.0.0.1:50505/mcp`) |
 | `airbud` | Grafana | Sign in once with `pi mcp login airbud` |
 | `slack` | Grafana | Sign in once with `pi mcp login slack`. Slack has no dynamic client registration, so this reuses the Claude Slack plugin's published client ID (callback port 3118); Slack shows the session as that app |
 | `grot` | Grafana | `grot.wardbekker.com`; sign in once with `pi mcp login grot` |
@@ -99,14 +97,14 @@ other machine's servers. Servers you add by hand are left alone.
 All use `codemode` exposure: tools are called from codemode scripts instead of
 being declared to the model. Each server's `description` is what tells the model
 the server exists — Pi lists it in the system prompt — so keep it specific.
-Update the manifest if Hive's port changes. Session identity must follow the tool
-schemas; connecting a server does not authorize writing to another session's canvas.
+The retired Hive servers stay in the manifest as `null`, so setup removes them
+on every machine.
 
 ## Questions, Plannotator, and handoffs
 
 The `ask_user_question` tool presents Hayden's structured question UI in the TUI,
-including multi-select, custom answers, and “Chat about this.” Hive RPC clients
-use Pi's native select/input dialogs. Ask Pi to use structured questions when
+including multi-select, custom answers, and “Chat about this.” RPC clients (such
+as ktrlr's conversation view) use Pi's native select/input dialogs. Ask Pi to use structured questions when
 you want to work through a decision.
 In the TUI, Tab/Down moves to the next option and Shift-Tab/Up moves to the
 previous option. Enter selects; multi-select also supports Space to toggle.
@@ -173,7 +171,7 @@ sessions remain machine-local. Reload Pi extensions with `/reload` after deploym
 - `/ci-fix [PR number | GitHub PR URL]` additionally authorizes verified repairs,
   tests, commits, and pushes for that PR. It requires a clean checkout at the PR's
   head, matching branch and upstream repository. A mismatch offers checkout, an
-  isolated Hive session, or watch-only mode. It never resets or stashes changes.
+  isolated ktrlr session, or watch-only mode. It never resets or stashes changes.
 - Both commands accept `status`, `stop`, and `help`. They poll every five minutes
   without model calls while waiting and continue after green. Closing the PR or
   Pi session stops monitoring. The widget distinguishes WATCH and FIX modes.

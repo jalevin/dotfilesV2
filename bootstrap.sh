@@ -22,8 +22,8 @@ set -euo pipefail
 usage() {
   echo "usage: ./bootstrap.sh <grafana|personal>" >&2
   echo "" >&2
-  echo "  The environment selects this machine's overlay: which hive config" >&2
-  echo "  deploys and which work-only tools install." >&2
+  echo "  The environment selects this machine's overlay: which private config" >&2
+  echo "  links and which work-only tools install." >&2
   exit 1
 }
 
@@ -68,11 +68,11 @@ mise trust
 
 # Pin this machine's overlay BEFORE converging. Without
 # ~/.config/mise/miserc.toml the mise.<env>.toml overlay never loads, so the
-# per-machine hive config and the work-only tools are silently skipped.
+# per-machine private config and the work-only tools are silently skipped.
 MISE_ENV="$MACHINE_ENV" mise run stamp
 
 # Before anything is installed: without iCloud Drive, the private machine config
-# (including hive's) stays unlinked and Jump Desktop has nothing to copy from.
+# (including ktrlr's) stays unlinked and Jump Desktop has nothing to copy from.
 mise run icloud-check
 
 # Ignore global git config for the converge: once ~/.config/git/config is linked,

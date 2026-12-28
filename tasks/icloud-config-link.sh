@@ -3,14 +3,12 @@
 #
 # Private, machine-specific config lives in iCloud, one folder per profile:
 #   iCloud Drive/config/<profile>/        -> ~/.config/machine
-#   iCloud Drive/config/<profile>/hive/   -> ~/.config/hive
 #   iCloud Drive/config/<profile>/ktrlr/<file> -> ~/.config/ktrlr/<file>
 # Links point from the home directory into iCloud, never the other way: iCloud
 # Drive does not reliably sync symlinks stored inside it.
 #
-# Whole-directory links, not per-file: Hive Desktop saves by
-# temp-file-plus-rename, which replaces a per-file symlink with a real file and
-# silently detaches it. A directory-level link is written through.
+# ~/.config/machine is one whole-directory link. ktrlr's files are linked one
+# by one (see link_file below).
 #
 # Every failure path exits 0 on purpose: this runs inside [tasks.bootstrap],
 # and a hard failure would abort the whole converge because iCloud had not
@@ -85,13 +83,4 @@ if [ -d "$ROOT/$env/ktrlr" ]; then
       link_file "$HOME/.config/ktrlr/$f" "$ROOT/$env/ktrlr/$f"
     fi
   done
-fi
-
-if [ -d "$ROOT/$env/hive" ]; then
-  link_dir "$HOME/.config/hive" "$ROOT/$env/hive"
-elif [ -d "$ICLOUD/hive/$env" ]; then
-  echo "icloud-config-link: hive config is still at the old iCloud location ($ICLOUD/hive/$env)" >&2
-  echo "  leaving ~/.config/hive alone; move it with: APPLY=1 mise run icloud-config-migrate" >&2
-else
-  echo "icloud-config-link: no hive config in $ROOT/$env/hive; leaving ~/.config/hive alone" >&2
 fi

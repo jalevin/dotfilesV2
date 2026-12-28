@@ -122,17 +122,12 @@
     "enabledPlugins": {
       "typescript-lsp@claude-plugins-official": true,
       "gopls-lsp@claude-plugins-official": true,
-      "hive@hive": true,
-      "hive-hooks@hive": false,
+      "hive@hive": null,
+      "hive-hooks@hive": null,
       "plannotator@plannotator": true
     },
     "extraKnownMarketplaces": {
-      "hive": {
-        "source": {
-          "source": "github",
-          "repo": "colonyops/hive"
-        }
-      },
+      "hive": null,
       "plannotator": {
         "source": {
           "source": "github",
@@ -156,11 +151,7 @@
       "estimated-thread-cost"
     ],
     "tui.effects.shimmer": false,
-    "mcp_servers.hive-desktop": {
-      "url": "http://127.0.0.1:50505/mcp"
-    },
-    "mcp_servers.hive-drive": {
-      "url": "http://127.0.0.1:50505/mcp/drive"
-    }
+    "mcp_servers.hive-desktop": null,
+    "mcp_servers.hive-drive": null
   }
 }

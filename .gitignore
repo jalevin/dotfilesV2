@@ -82,7 +82,7 @@ home/.ai/skills/*
 # dev-reapprove's allowlist names internal repositories, so it lives in iCloud
 # (config/<profile>/dev-reapprove/scopes.txt), not here.
 !home/.ai/skills/dev-reapprove/
-# Honeycomb (hive hc) task workflow, adopted from hay-kot/dotfiles (2026-09-30).
+# ktrl task workflow skills, adopted from hay-kot/dotfiles (2026-09-30).
 !home/.ai/skills/hc-loop/
 !home/.ai/skills/hc-next/
 !home/.ai/skills/plan-to-hc/

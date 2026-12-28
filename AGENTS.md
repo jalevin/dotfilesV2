@@ -91,7 +91,6 @@ New configs should target `~/.config/{tool}/` (XDG Base Directory spec) rather t
 - **Python**: managed via `pyenv`
 - **Ruby**: managed via `rbenv`
 - **Node**: managed via `mise`; `pnpm` configured
-- **Hive alias**: `hv` → opens/attaches tmux session named `hive` running `hive`
 
 Notable aliases:
 - `g` = `git`, `gm` = `git commit`, `gdiff` = `git --no-pager diff`
@@ -114,7 +113,6 @@ Notable aliases:
 - **Prefix**: `C-Space` / `C-q`
 - **Mouse**: enabled
 - **Vi copy mode**: `v` to select, `y` to copy, `r` for rectangle
-- **Session shortcut**: `bind l` → switch to `hive` session
 
 ### Claude Code (`home/.claude/`)
 
@@ -201,7 +199,7 @@ It uses Codex's native `config/batchWrite` API with a version check, rather than
 parsing or rewriting TOML itself. It makes no model calls.
 
 - Shared settings cover permissions, status line, common plugins, Codex model
-  defaults, and Hive MCP endpoints. Manage these values in the source manifests;
+  defaults, and MCP endpoints. Manage these values in the source manifests;
   local edits to managed keys are reset on the next converge.
 - Grafana enables Enghub, Airbud, and Slack. Personal disables those Claude
   plugins and removes Codex's Airbud server and the Grafana marketplace entry.
@@ -219,9 +217,13 @@ parsing or rewriting TOML itself. It makes no model calls.
   Back up app-edited legacy source files before pulling a revision that removes
   them on another machine; Git may otherwise report those files as modified.
 
-Hive worktrees use bare repositories. Codex 0.164.0's trust resolver expects a
-normal main checkout when sharing trust across worktrees, so per-worktree trust
-entries are expected here. The setup task never prunes or broadens trust.
+Session worktrees share one clone per repository. Codex 0.164.0's trust resolver
+expects a normal main checkout when sharing trust across worktrees, so
+per-worktree trust entries are expected here. The setup task never prunes or
+broadens trust.
+
+Retired entries stay in the manifests as `null` (the Hive plugin and MCP
+servers, for example) so every machine removes them on its next converge.
 
 Validate the migration and machine switching with
 `python3 -m unittest discover -s tasks -p 'agent_settings_test.py'`. The tests use
@@ -355,73 +357,50 @@ linked and a real `miserc.toml` sits beside it.
 
 Overlay entries **merge** with the base and **override** a matching key — both
 `[dotfiles]` and `[bootstrap.packages]`. Today the only overlay content is
-`brew-cask:gcloud-cli` in `mise.grafana.toml`; the `machines/` directory is gone,
-because hive was its only occupant.
+`brew-cask:gcloud-cli` in `mise.grafana.toml`.
 
 ### Private machine config lives in iCloud, not this repo
 
 Config that is private or machine-specific does **not** live in this repo.
-hive's configs can carry private roadmap detail, and dev-reapprove's allowlist
-names internal repositories, while this repo is public. They live in iCloud
-Drive, one folder per machine profile:
+ktrlr's daemon config names internal repositories and agent setup, and
+dev-reapprove's allowlist names internal repositories, while this repo is
+public. They live in iCloud Drive, one folder per machine profile:
 
 ```
 ~/Library/Mobile Documents/com~apple~CloudDocs/config/
 ├── grafana/
-│   ├── hive/           # config.yaml + desktop/{actions.yml,flows,settings.yaml,workspaces}
+│   ├── ktrlr/          # daemon.json, settings.json, keys.json, AGENTS.local.md
 │   └── dev-reapprove/  # scopes.txt: repositories the skill may act on
-└── personal/
-    ├── hive/           # same shape, its own config.yaml, no flows or ai-platform workspace
-    └── dev-reapprove/
+├── personal/
+│   └── ...             # same shape
+└── plugins/personal/   # ktrlr plugin collection: agent workspaces, skills
 ```
 
 `mise run icloud-config-link` links `~/.config/machine` to the folder matching
-`$MISE_ENV`, and `~/.config/hive` to its `hive/` subfolder, each as **one
-whole-directory symlink**. It runs as part of `[tasks.bootstrap]`. A new tool's
-private config goes in a new subfolder, reached through `~/.config/machine` or
-its own link from the same task.
+`$MISE_ENV` as one whole-directory symlink, and links ktrlr's config files from
+its `ktrlr/` subfolder into `~/.config/ktrlr/` **one file at a time**: that
+folder also holds ktrlr's socket, telemetry and generated guides, which must
+not sync. ktrlr and `ktrl` write those files through the link rather than
+replacing it (checked with `ktrl agent wire` and an app zoom change). The task
+runs as part of `[tasks.bootstrap]`. A new tool's private config goes in a new
+subfolder, reached through `~/.config/machine` or its own link from the same
+task.
+
+ktrlr's agent workspaces come from the plugin collection in
+`config/plugins/personal/`, which `daemon.json` lists under
+`plugins.collections`, so they need no link.
 
 Links always point from the home directory into iCloud, never the other way:
 iCloud Drive does not reliably sync symlinks stored inside it.
 
-The layout used to be `iCloud Drive/hive/<env>/`.
-`mise run icloud-config-migrate` (dry run; `APPLY=1` to act) moves it, rewrites
-the old absolute paths in local app state (Codex trust entries,
-`~/.claude.json`) and in files that hardcode their own path, then relinks. It
-refuses while Hive Desktop or any process with a working directory in the old
-folder is running. Hive's own databases record absolute paths too; the task
-reports them but does not edit them.
-
-Three things make the hive link the right shape:
-
-- **Whole-directory, never per-file.** Hive Desktop saves by
-  temp-file-plus-`rename()`, which replaces a per-file symlink with a real file
-  and silently detaches it — the same hazard documented for `~/.config/mise`. A
-  link at the directory level gets written *through*. This repo watched it
-  happen: app-rewritten `SKILL.md` files kept showing up as repo modifications.
-- **No env-var plumbing.** Both halves *can* be redirected — `HIVE_CONFIG` for
-  the CLI, `HIVE_DESKTOP_CONFIG_DIR` / `_FLOWS_DIR` / `_ACTIONS_PATH` /
-  `_AGENT_WORKSPACES_DIR` for the app — but Hive.app launches from the Dock and
-  inherits launchd's environment, not `.zshrc`'s. Routing by env would need a
-  login agent calling `launchctl setenv`. Both read `~/.config/hive` by default,
-  so the symlink covers them with nothing extra.
-- **One folder per machine, so iCloud never merges.** No file is written by two
-  machines, so there are no conflict copies, and `settings.yaml` stays
-  machine-local by construction.
+**One folder per machine, so iCloud never merges.** No file is written by two
+machines, so there are no conflict copies.
 
 The cost to know about: iCloud Drive evicts file *contents* under disk pressure,
 leaving dataless placeholders that download on access. There is no reliable
 "keep downloaded" pin for an arbitrary folder, so a launch while offline
 mid-eviction can read as a missing config. A private git repo would trade that
 risk for manual sync and give version history, which iCloud does not.
-
-hive has no include/layering mechanism (one `--config` path), so each machine
-carries a whole `config.yaml` and the shared bulk is duplicated. Keep divergence
-in the `rules:` section so the two stay easy to diff:
-
-```bash
-cd ~/Library/Mobile\ Documents/com~apple~CloudDocs/config && diff grafana/hive/config.yaml personal/hive/config.yaml
-```
 
 ### Agent Deck (`home/.config/agent-deck/config.toml`)
 
@@ -447,7 +426,7 @@ mise run packages-prune  # Dry-run: installed but no longer declared
 mise run casks-prune     # Report casks no longer declared; APPLY=1 removes them
 mise run macos-defaults  # Converge just the declarative macOS defaults (drift-checked)
 mise run check        # Read-only: report drift between config and machine
-mise install          # Install/update pinned [tools] (plannotator, hive, gws, ruby-lsp)
+mise install          # Install/update pinned [tools] (plannotator, gws, ruby-lsp)
 ```
 
 ## Packages (`[bootstrap.packages]`)
@@ -538,9 +517,9 @@ both and dispatches on where a name is declared, so one command covers either:
 mise update              # everything
 mise update codex        # a cask
 mise update jq           # a formula
-mise update hive         # a tool, respecting its configured version
-mise update codex hive   # mix packages and tools
-mise update hive --bump  # upgrade a pinned tool and rewrite its pin
+mise update github:hay-kot/mi         # a tool, respecting its configured version
+mise update codex github:hay-kot/mi   # mix packages and tools
+mise update github:hay-kot/mi --bump  # upgrade a pinned tool and rewrite its pin
 mise update --dry-run   # preview routing without upgrading anything
 ```
 

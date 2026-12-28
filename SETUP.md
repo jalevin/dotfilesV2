@@ -41,7 +41,7 @@ old Mac before starting the next transfer.
 ## Phase 1: Apple ID & iCloud (System Settings) — before anything else
 
 `./bootstrap.sh` stops at `icloud-check` until iCloud Drive is on: this
-machine's private config (`config/<env>/`, including hive's) and Jump Desktop
+machine's private config (`config/<env>/`, including ktrlr's) and Jump Desktop
 are read from it, and the Obsidian vault syncs through it.
 
 - [ ] Sign in to Apple ID (if not done during macOS setup)
@@ -69,7 +69,7 @@ are read from it, and the Obsidian vault syncs through it.
   - Runs `mise bootstrap --yes`: packages and casks, `[dotfiles]` symlinks,
     macOS defaults, pinned `[tools]` (Go, Node, Ruby, …), then the `bootstrap`
     task — fonts, neovim plugins at their locked commits, tmux, install scripts,
-    `go-link`, `hive-link`, and `install/macos` (hotkeys, Touch ID for sudo)
+    `go-link`, `icloud-config-link`, and `install/macos` (hotkeys, Touch ID for sudo)
   - **Not headless**: `install/macos` uses sudo, so expect password/Touch ID prompts
   - Safe to re-run. If a step fails it prints how to fix it; fix and re-run.
 - [ ] Optional, brand-new machine only — clear the stock Dock apps:
@@ -120,8 +120,8 @@ All of these are installed by bootstrap; this is only what can't be automated.
 - [ ] **Visual Studio Code**: sign in for Settings Sync
 - [ ] **Brave / Chrome**: sign in to sync bookmarks and extensions
 - [ ] **Tailscale**: open, approve the system extension/VPN prompt, sign in
-- [ ] **Hive Desktop**: open only after `ls -la ~/.config/hive` shows the iCloud
-      link — launched earlier, it creates a real directory that
+- [ ] **Ktrlr**: open only after `ls -la ~/.config/ktrlr/daemon.json` shows the
+      iCloud link — launched earlier, it writes real files that
       `icloud-config-link` then refuses to replace
 
 ### Telegram agent notifications (per-machine bot)
@@ -198,7 +198,7 @@ find ~/projects -maxdepth 2 -name ".env*" -type f
 
 - [ ] `mise run check` — packages, dotfiles, macOS defaults and codex-skills, all read-only
 - [ ] `mise bootstrap dotfiles diff` reports "all files are applied"
-- [ ] `ls -la ~/.config/machine ~/.config/hive` point into iCloud `config/<env>`
-      and `config/<env>/hive`
+- [ ] `ls -la ~/.config/machine ~/.config/ktrlr/daemon.json` point into iCloud
+      `config/<env>` and `config/<env>/ktrlr`
 - [ ] `git commit --amend --no-edit` works (SSH signing via 1Password)
 - [ ] Neovim plugins loaded: open nvim, run `:Lazy`
