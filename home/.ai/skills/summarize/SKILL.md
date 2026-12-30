@@ -17,4 +17,7 @@ interpolation may expose these as `$ARGUMENTS`.
    - If no instruction was given, provide a concise TL;DR followed by key takeaways as bullet points.
    - If an instruction was given (e.g. "ignore the hype", "what's important to know?"), apply that lens to the summary.
    - Keep the response focused and skip boilerplate, ads, and navigation text.
+   - End with a short **Caveats** section: sponsored or promotional content,
+     weak or cherry-picked evidence, survivorship bias, and limits on how far
+     the claims apply. Skip it if there's nothing substantive to flag.
    - Link to the original article. If fetching fails or the content is incomplete, say so rather than inventing a summary.
