@@ -10,7 +10,11 @@ setopt hist_verify
 setopt inc_append_history
 
 # Options
-unsetopt autocd beep extendedglob notify
+setopt autocd
+unsetopt beep extendedglob notify
+
+# Bare `cd foo` (and autocd `foo`) falls back to ~/projects/foo when ./foo doesn't exist
+cdpath=(~/projects)
 
 # Keybindings
 bindkey -e
@@ -111,7 +115,6 @@ hash -d projects="$HOME/projects"
 hash -d dotfiles="$HOME/projects/dotfiles"
 
 alias projects="cd ~projects"
-alias dotfiles="cd ~dotfiles"
 
 # commands
 alias rl="source ~/.zshrc"
@@ -123,7 +126,6 @@ alias sudo='sudo env PATH="$PATH"'
 alias ..="cd .."
 alias ...="cd ../.."
 alias ....="cd ../../.."
-alias projects="cd ~/projects"
 # pull the latest dotfiles, then converge this machine (`mise run sync`)
 alias dotsync='mise -C "$HOME/projects/dotfiles" run sync'
 alias cpu_usage="watch \"ps -Ao user,uid,comm,pid,pcpu,tty -r | head -n 6\""
