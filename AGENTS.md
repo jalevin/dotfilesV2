@@ -368,10 +368,10 @@ public. They live in iCloud Drive, one folder per machine profile:
 ~/Library/Mobile Documents/com~apple~CloudDocs/config/
 ├── grafana/
 │   ├── ktrlr/          # daemon.json, settings.json, keys.json, AGENTS.local.md
+│   │   └── plugins/    # ktrlr plugin collection: workflows, agent workspaces
 │   └── dev-reapprove/  # scopes.txt: repositories the skill may act on
-├── personal/
-│   └── ...             # same shape
-└── plugins/personal/   # ktrlr plugin collection: agent workspaces, skills
+└── personal/
+    └── ...             # same shape
 ```
 
 `mise run icloud-config-link` links `~/.config/machine` to the folder matching
@@ -384,9 +384,15 @@ runs as part of `[tasks.bootstrap]`. A new tool's private config goes in a new
 subfolder, reached through `~/.config/machine` or its own link from the same
 task.
 
-ktrlr's agent workspaces come from the plugin collection in
-`config/plugins/personal/`, which `daemon.json` lists under
-`plugins.collections`, so they need no link.
+ktrlr's workflows and agent workspaces come from the plugin collection that
+`daemon.json` lists under `plugins.collections`, so they need no link. Each
+machine lists exactly one: its own `config/<env>/ktrlr/plugins/`, holding a
+plugin named after the profile (`grafana:<workspace>`, `grafana:wf-<id>`).
+ktrlr treats the first collection as the machine's own, and `ktrl` creates
+and edits pieces only there. Nothing is shared between machines; a piece both
+machines need is copied to each. ktrlr won't move pieces between collections,
+so cross-collection changes use `ktrl plugin copy` and remove the original by
+hand.
 
 Links always point from the home directory into iCloud, never the other way:
 iCloud Drive does not reliably sync symlinks stored inside it.

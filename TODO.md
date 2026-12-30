@@ -307,8 +307,8 @@ Hive (CLI, Hive Desktop, daemon) is replaced by ktrlr. On the work machine
 (2026-12-21): its sessions were moved or recycled, its worktrees deleted, its
 `.hive` context copied into ktrlr Drive (`~/.local/share/ktrlr/drive/`), its
 iCloud config archived at `iCloud Drive/archive/hive-2026-12-21/`, and the app,
-CLI, daemon and data removed. ktrlr config lives in iCloud `config/<env>/ktrlr/`
-and `config/plugins/personal/`.
+CLI, daemon and data removed. ktrlr config, including its plugin collection,
+lives in iCloud `config/<env>/ktrlr/`.
 
 - [x] Port the Hive config to ktrlr: agents, rules, agent workspaces, settings.
 - [x] Link ktrlr's config files from iCloud in `icloud-config-link`.
@@ -321,7 +321,12 @@ and `config/plugins/personal/`.
 - [x] Remove Hive from this repo: mise pin, `hive-agent`, `hv` alias, tmux
       binding, Hive Desktop installer, `icloud-config-migrate`, docs, and the
       Hive plugin and MCP servers from the settings manifests.
-- [ ] Personal machine: create `config/personal/ktrlr/` (daemon.json etc.),
+- [ ] Personal machine: create `config/personal/ktrlr/` (daemon.json etc.)
+      and its own plugin collection `config/personal/ktrlr/plugins/` with a
+      `personal` plugin, the only entry in `plugins.collections` (the grafana
+      machine's is `config/grafana/ktrlr/plugins/`; the old shared
+      `config/plugins/personal` was folded into it and archived at
+      `iCloud Drive/archive/ktrlr-shared-plugins-2026-12-29/`, 2026-12-29),
       then `mise run icloud-config-link`, `agent-settings` and `pi-setup`. The
       manifests no longer name Hive, so remove its leftovers by hand: the
       `hive@hive` and `hive-hooks@hive` plugins and `hive` marketplace in
